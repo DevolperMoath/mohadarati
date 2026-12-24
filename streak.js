@@ -1,7 +1,7 @@
 /* خانة استرجاع ستريك سناب
    الإضافة للموقع: <script src="streak.js" defer></script>
    زر 🔥 صغير باهت أسفل الهيدر يفتح الخانة. وإذا فيه <div id="streak-box"></div> تظهر الخانة داخله مباشرة.
-   بياناتك تنحفظ في متصفحك فقط (localStorage)، وما هي مكتوبة في هذا الملف. */
+   بياناتك تنحفظ في حسابك على الموقع وتتزامن بين أجهزتك، وما هي مكتوبة في هذا الملف. */
 (() => {
   const KEY = 'streakBox.v1';
   const FORM = 'https://help.snapchat.com/hc/en-us/requests/new';
@@ -14,7 +14,40 @@
       if (d && Array.isArray(d.friends)) mem = d;
     } catch (e) {}
   };
-  const save = () => { try { localStorage.setItem(KEY, JSON.stringify(mem)); return true; } catch (e) { return false; } };
+  const store = () => { try { localStorage.setItem(KEY, JSON.stringify(mem)); return true; } catch (e) { return false; } };
+
+  // المزامنة: settings/streak في قاعدة بيانات الموقع، والأحدث هو اللي يعتمد
+  let ref = null, synced = false;
+  const push = async () => {
+    if (!synced) return false;
+    try { await ref.set({ me: mem.me, friends: mem.friends, t: mem.t }); return true; } catch (e) { return false; }
+  };
+  const save = () => { mem.t = Date.now(); const kept = store(); return push().then(up => up ? 'cloud' : kept ? 'local' : ''); };
+  const pull = snap => {
+    synced = true;
+    const c = snap.exists ? snap.data() : null, mine = mem.t || 0;
+    if (c && c.t === mine) return;
+    const old = !mem.t; // محفوظات قبل المزامنة: ندمجها بدل ما تضيع
+    if (c && c.t > mine) {
+      const local = mem;
+      mem = { me: c.me || local.me, friends: c.friends || [], t: c.t };
+      const extra = old ? local.friends.filter(f => !mem.friends.some(g => g.user === f.user)) : [];
+      if (extra.length || (!c.me && local.me)) { mem.friends = [...mem.friends, ...extra].slice(0, 12); save(); } else store();
+    } else if (mem.me || mem.friends.length) {
+      if (c && !mem.me) mem.me = c.me;
+      save();
+    }
+    if ($('me').hidden) chips();
+    else if (mem.me && !$('u').value && !$('e').value && !$('p').value) { say('لقيت بياناتك محفوظة في حسابك.'); view(false); }
+  };
+  const connect = async () => {
+    try {
+      const db = window.claude && await window.claude.use('db');
+      if (!db) return;
+      ref = db.doc('settings/streak');
+      ref.onSnapshot(pull);
+    } catch (e) {}
+  };
 
   const digits = s => s.replace(/[٠-٩]/g, d => '٠١٢٣٤٥٦٧٨٩'.indexOf(d)).replace(/[۰-۹]/g, d => '۰۱۲۳۴۵۶۷۸۹'.indexOf(d));
   const strip = s => digits(s).replace(/[\u200e\u200f\u202a-\u202e\u2066-\u2069]/g, '').trim();
@@ -76,7 +109,7 @@ label input{margin-top:4px;font-size:16px}
 <section class="box" aria-labelledby="t">
   <div class="top"><h2 id="t">🔥 استرجاع الستريك</h2><span class="acts"><button class="link" id="edit" type="button">بياناتي</button><button class="link" id="close" type="button">إغلاق</button></span></div>
   <form id="me" hidden novalidate>
-    <p class="hint">تعبيها مرة وحدة، وتنحفظ في هذا المتصفح فقط.</p>
+    <p class="hint">تعبيها مرة وحدة، وتطلع لك في كل أجهزتك.</p>
     <label>يوزرك في سناب<input id="u" autocomplete="off" autocapitalize="none" spellcheck="false"></label>
     <label>إيميل حسابك في سناب<input id="e" type="email" autocomplete="email" autocapitalize="none"></label>
     <label>جوالك<input id="p" type="tel" autocomplete="tel" placeholder="05xxxxxxxx"></label>
@@ -119,15 +152,16 @@ label input{margin-top:4px;font-size:16px}
   };
 
   $('edit').onclick = () => { say(''); view($('me').hidden); };
-  $('me').onsubmit = ev => {
+  $('me').onsubmit = async ev => {
     ev.preventDefault();
     const user = cleanUser($('u').value), email = strip($('e').value), phone = cleanPhone($('p').value);
     if (!okUser(user)) { say('تأكد من يوزرك: حروف إنجليزية وأرقام بدون مسافات.'); return $('u').focus(); }
     if (!/^\S+@\S+\.\S+$/.test(email)) { say('تأكد من الإيميل.'); return $('e').focus(); }
     if (!/^\+\d{8,15}$/.test(phone)) { say('تأكد من الجوال، مثل 05xxxxxxxx أو مع مفتاح الدولة.'); return $('p').focus(); }
     load(); mem.me = { user, email, phone };
-    const kept = save(); view(false);
-    say(kept ? 'انحفظت بياناتك. اضغط استرجاع.' : 'المتصفح ما سمح بالحفظ، فبتحتاج تعبيها مرة ثانية إذا قفلت الصفحة.');
+    const saving = save(); view(false);
+    const kept = await saving;
+    say(kept === 'cloud' ? 'انحفظت بياناتك في حسابك. اضغط استرجاع.' : kept ? 'انحفظت على هذا الجهاز، وتتزامن مع أجهزتك إذا اتصل الموقع بحسابك.' : 'المتصفح ما سمح بالحفظ، فبتحتاج تعبيها مرة ثانية إذا قفلت الصفحة.');
   };
   $('gof').onsubmit = ev => {
     ev.preventDefault();
@@ -156,6 +190,7 @@ label input{margin-top:4px;font-size:16px}
       dlg.onclick = e => { if (e.target === dlg) dlg.close(); };
     }
     view(false);
+    connect();
   };
   document.readyState === 'loading' ? document.addEventListener('DOMContentLoaded', mount) : mount();
 })();
