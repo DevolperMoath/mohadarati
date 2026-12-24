@@ -653,13 +653,20 @@ const SAMPLE = {
     const images = [];
     for (const im of (opts.images || []).slice(0, 8)) images.push({ mime: im.type || 'image/jpeg', data: await b64(im) });
     const { data: { session } } = await sb.auth.getSession();
-    const r = await fetch(SB_URL + '/functions/v1/ai', { method: 'POST', signal: opts.signal,
+    // مهلة: بدونها يبقى «يحمّل» للأبد إذا علّق الرد
+    const ac = new AbortController(); let late = false;
+    const stop = () => ac.abort(), timer = setTimeout(() => { late = true; ac.abort() }, opts.timeout || 90000);
+    if (opts.signal) { if (opts.signal.aborted) ac.abort(); else opts.signal.addEventListener('abort', stop) }
+    try {
+    const r = await fetch(SB_URL + '/functions/v1/ai', { method: 'POST', signal: ac.signal,
       headers: { 'Content-Type': 'application/json', apikey: SB_KEY, Authorization: 'Bearer ' + (session ? session.access_token : SB_KEY) },
       body: JSON.stringify({ prompt, images }) });
-    const j = await r.json().catch(() => ({}));
+    const j = await r.json().catch(e => { if (ac.signal.aborted) throw e; return {} });
     if (r.status === 429 || j.error === 'rate_limited') { const e = new Error('rate'); e.code = 'rate_limited'; throw e }
-    if (!r.ok || j.error) { console.error('ai', r.status, j); const e = new Error(j.error || 'ai'); e.code = j.error; throw e }
+    if (!r.ok || j.error) { console.error('ai', r.status, j); const e = new Error(j.error || 'ai'); e.code = j.error; e.status = r.status; throw e }
     return j.result;
+    } catch (e) { if (late) { const t = new Error('timeout'); t.code = 'timeout'; throw t } throw e }
+    finally { clearTimeout(timer); if (opts.signal) opts.signal.removeEventListener('abort', stop) }
   }
 };
 window.claude = { use: async name => { await ready; return name === 'db' ? DB : name === 'assets' ? ASSETS : name === 'sample' ? SAMPLE : null } };
@@ -881,25 +888,32 @@ tShow();
 
 
 /* import */
-let sampleFn=null,impItems=[],impAbort=null;
+let sampleFn=null,impItems=[],impAbort=null,impAgain=null,impTick=null;
 claude.use('sample').then(sf=>{sampleFn=sf;if(!sf)$('impBtn').hidden=true});
 const loadJS=src=>new Promise((ok,no)=>{if(document.querySelector(`script[src="${src}"]`))return ok();const sc=document.createElement('script');sc.src=src;sc.onload=ok;sc.onerror=()=>no(new Error('load'));document.head.appendChild(sc)});
 const PDFJS='https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/';
 const toJpeg=(cv)=>new Promise(r=>cv.toBlob(r,'image/jpeg',.85));
-async function imgBlob(file){const url=URL.createObjectURL(file);try{const im=new Image();await new Promise((ok,no)=>{im.onload=ok;im.onerror=no;im.src=url});const k=Math.min(1,2000/Math.max(im.width,im.height));const cv=document.createElement('canvas');cv.width=Math.round(im.width*k);cv.height=Math.round(im.height*k);cv.getContext('2d').drawImage(im,0,0,cv.width,cv.height);return await toJpeg(cv)}finally{URL.revokeObjectURL(url)}}
+async function imgBlob(file){const url=URL.createObjectURL(file);try{const im=new Image();await new Promise((ok,no)=>{im.onload=ok;im.onerror=no;im.src=url});const k=Math.min(1,1600/Math.max(im.width,im.height));const cv=document.createElement('canvas');cv.width=Math.round(im.width*k);cv.height=Math.round(im.height*k);cv.getContext('2d').drawImage(im,0,0,cv.width,cv.height);return await toJpeg(cv)}finally{URL.revokeObjectURL(url)}}
 async function pdfParts(file,status){
-  status('أجهّز قارئ الـ PDF…');await loadJS(PDFJS+'pdf.min.js');await loadJS(PDFJS+'pdf.worker.min.js');
+  status('أجهّز قارئ الـ PDF…');await loadJS(PDFJS+'pdf.min.js');
   const lib=window.pdfjsLib;lib.GlobalWorkerOptions.workerSrc=PDFJS+'pdf.worker.min.js';
   const pdf=await lib.getDocument({data:await file.arrayBuffer()}).promise;const n=Math.min(pdf.numPages,40);let text='';
   for(let i=1;i<=n;i++){status(`أقرأ الصفحة ${i} من ${pdf.numPages}…`);const pg=await pdf.getPage(i);const tc=await pg.getTextContent();
     let line='',lastY=null;for(const it of tc.items){const y=Math.round(it.transform[5]);if(lastY!==null&&Math.abs(y-lastY)>3){text+=line.trim()+'\n';line=''}line+=it.str+' ';lastY=y}text+=line.trim()+'\n\n'}
   if(text.replace(/\s/g,'').length>150)return{text:`[${file.name}]\n`+text,images:[]};
-  const imgs=[];for(let i=1;i<=Math.min(pdf.numPages,8);i++){status(`الملف صور ممسوحة، أحوّل الصفحة ${i} لصورة…`);const pg=await pdf.getPage(i);const v0=pg.getViewport({scale:1});const v=pg.getViewport({scale:Math.min(2.2,1800/Math.max(v0.width,v0.height))});const cv=document.createElement('canvas');cv.width=v.width;cv.height=v.height;await pg.render({canvasContext:cv.getContext('2d'),viewport:v}).promise;imgs.push(await toJpeg(cv))}
+  const imgs=[];for(let i=1;i<=Math.min(pdf.numPages,8);i++){status(`الملف صور ممسوحة، أحوّل الصفحة ${i} لصورة…`);const pg=await pdf.getPage(i);const v0=pg.getViewport({scale:1});const v=pg.getViewport({scale:Math.min(2.2,1600/Math.max(v0.width,v0.height))});const cv=document.createElement('canvas');cv.width=v.width;cv.height=v.height;await pg.render({canvasContext:cv.getContext('2d'),viewport:v}).promise;imgs.push(await toJpeg(cv))}
   return{text:'',images:imgs};
 }
-function impShow(html,btns){$('impBody').innerHTML=html;$('impBtns').innerHTML=btns;if(!$('dImp').open)$('dImp').showModal()}
+function impShow(html,btns){clearInterval(impTick);$('impBody').innerHTML=html;$('impBtns').innerHTML=btns;if(!$('dImp').open)$('dImp').showModal()}
 function impStatus(m){impShow(`<div class="ist"><div class="spin"></div><span>${esc(m)}</span></div>`,`<button type="button" data-ic>إلغاء</button>`)}
-function impError(m){impShow(`<div class="ist" style="color:var(--acc)">${esc(m)}</div>`,`<button type="button" class="pri" data-ipick>جرّب ملف ثاني</button><button type="button" data-ic>إغلاق</button>`)}
+function impWait(m){impStatus(m);const s=$('impBody').querySelector('span'),t0=Date.now();impTick=setInterval(()=>{s.textContent=`${m} ${Math.round((Date.now()-t0)/1000)} ث`},1000)}
+function impFail(err,m){const c=err&&err.code,st=err&&err.status;
+  if(c==='no_key')return impError('مفتاح الذكاء الاصطناعي مو مضاف بعد.');
+  if(c==='rate_limited')return impError('وصلت للحد المؤقت المجاني. انتظر دقيقة وجرّب مرة ثانية.',1);
+  if(c==='timeout')return impError('الذكاء الاصطناعي تأخر وما رد. جرّب مرة ثانية، وإذا تكرر جرّب صفحات أقل.',1);
+  if(!navigator.onLine||(err instanceof TypeError&&/fetch|load|network/i.test(err.message)))return impError('انقطع الاتصال. تأكد من الإنترنت وجرّب مرة ثانية.',1);
+  impError(m+(st?` (رمز ${st}${c?' · '+c:''})`:''),1)}
+function impError(m,again){impShow(`<div class="ist" style="color:var(--acc)">${esc(m)}</div>`,`${again&&impAgain?'<button type="button" class="pri" data-iagain>جرّب مرة ثانية</button>':''}<button type="button" ${again&&impAgain?'':'class="pri" '}data-ipick>جرّب ملف ثاني</button><button type="button" data-ic>إغلاق</button>`)}
 $('impBtn').onclick=()=>$('impFile').click();
 $('impFile').onchange=e=>{const f=[...e.target.files];e.target.value='';if(f.length)runImport(f)};
 document.addEventListener('dragover',e=>{if([...e.dataTransfer.types].includes('Files')){e.preventDefault();$('list').classList.add('drop')}});
@@ -907,6 +921,7 @@ document.addEventListener('dragleave',e=>{if(!e.relatedTarget)$('list').classLis
 document.addEventListener('drop',e=>{const f=[...e.dataTransfer.files].filter(x=>/^image\/|pdf$/.test(x.type));if(!f.length)return;e.preventDefault();$('list').classList.remove('drop');runImport(f)});
 async function runImport(files){
   if(!sampleFn)return toast('ميزة الاستخراج غير متاحة هنا');
+  impAgain=()=>runImport(files);
   impAbort=new AbortController();const sig=impAbort.signal;
   try{
     let text='',images=[];
@@ -917,7 +932,8 @@ async function runImport(files){
     }
     if(!text&&!images.length)return impError('ما قدرت أقرأ شي من الملف.');
     if(images.length){const lim=await sampleFn.limits();if(!lim.images)return impError('قراءة الصور غير متاحة حاليًا. جرّب PDF فيه نص.');if(typeof lim.images==='number'&&images.length>lim.images)images=images.slice(0,lim.images)}
-    impStatus('أقرأ الملف وأستخرج المحاضرات… (ممكن ياخذ دقيقة)');
+    if(sig.aborted)return;
+    impWait('أقرأ الملف وأستخرج المحاضرات…');
     const prompt=`You extract a list of lectures/topics/sessions from a medical-school study schedule, curriculum table, or lecture list (given as text and/or images).
 Return ONLY a JSON array, no prose. Each element: {"num": number or null, "title": string, "section": string, "type": string, "exam": string}.
 Rules:
@@ -928,6 +944,7 @@ Rules:
 - "type": the session type column if present (e.g. Lecture, Clinical Skills Lab, Tutorial), else "".
 - "exam": the assessment column if present (e.g. OSCE, MCQ exam), else "".
 - Skip table headers, dates, times, rooms, instructor names, page numbers and totals. Do not invent rows.
+- Omit any key whose value would be null or "". Output minified JSON on one line (no indentation).
 - If nothing looks like a list of lectures/topics, return [].
 ${text?'\nDocument text:\n'+text.slice(0,60000):''}`;
     const res=await sampleFn.json(prompt,{images:images.length?images:undefined,modelTier:'default',signal:sig});
@@ -938,10 +955,7 @@ ${text?'\nDocument text:\n'+text.slice(0,60000):''}`;
     const have=new Set([...items.values()].filter(i=>listOf(i)===cur).map(i=>i.title.trim().toLowerCase()));
     impItems.forEach(x=>{x.dup=have.has(x.title.toLowerCase());x.on=!x.dup});
     impPreview();
-  }catch(err){if(sig.aborted)return;
-    if(err&&err.code==='no_key')return impError('مفتاح الذكاء الاصطناعي مو مضاف بعد.');
-    if(err&&err.code==='rate_limited')return impError('وصلت للحد المؤقت. جرّب بعد شوي.');
-    impError('صار خطأ أثناء القراءة. جرّب مرة ثانية أو بملف أوضح.')}
+  }catch(err){if(sig.aborted)return;console.error(err);impFail(err,'صار خطأ أثناء القراءة. جرّب مرة ثانية أو بملف أوضح.')}
 }
 function impPreview(){
   const n=impItems.filter(x=>x.on).length,d=impItems.filter(x=>x.dup).length;let lastSec=null;
@@ -954,6 +968,7 @@ $('dImp').addEventListener('input',e=>{const r=e.target.closest('.ir');if(!r)ret
 $('dImp').addEventListener('change',e=>{if(e.target.matches('[data-ion]')){impItems[+e.target.closest('.ir').dataset.k].on=e.target.checked;const n=impItems.filter(x=>x.on).length;const b=$('impBtns').querySelector('[data-iadd]');b.textContent=`أضف ${n} إلى «${curList().name}»`;b.disabled=!n}});
 $('dImp').addEventListener('click',async e=>{
   if(e.target.closest('[data-ic]')){impAbort&&impAbort.abort();$('dImp').close();return}
+  if(e.target.closest('[data-iagain]')){impAgain&&impAgain();return}
   if(e.target.closest('[data-ipick]')){$('dImp').close();$('impFile').click();return}
   const all=e.target.closest('[data-iall]');if(all){impItems.forEach(x=>x.on=all.dataset.iall==='1');impPreview();return}
   if(e.target.closest('[data-iadd]')){
@@ -961,7 +976,7 @@ $('dImp').addEventListener('click',async e=>{
     for(const [k,x] of pick.entries()){const d={list:cur,num:x.num,title:x.title.trim(),section:x.section,type:x.type,exam:x.exam,due:null,pri:0,link:'',note:'',done:false,created:new Date(t0+k).toISOString()};const id=nid('i');items.set(id,{id,...d});if(await put('lectures',id,d))ok++;else items.delete(id)}
     render();toast(`انضافت ${ok} محاضرة ✓`)}
 });
-$('dImp').addEventListener('close',()=>{impAbort&&impAbort.abort()});
+$('dImp').addEventListener('close',()=>{clearInterval(impTick);impAbort&&impAbort.abort()});
 
 
 /* views */
@@ -1061,12 +1076,13 @@ async function lectureSource(it,status){
 }
 async function genCards(it){
   if(!sampleFn)return toast('توليد البطاقات غير متاح هنا');
+  impAgain=()=>genCards(it);
   impAbort=new AbortController();const sig=impAbort.signal;
   try{
     let {text,images}=await lectureSource(it,impStatus);if(sig.aborted)return;
     if(!text&&!images.length)return impError('ما قدرت أقرأ محتوى من ملفات المحاضرة.');
     if(images.length){const lim=await sampleFn.limits();if(!lim.images&&!text)return impError('قراءة الصور غير متاحة حاليًا. جرّب PDF فيه نص.');if(!lim.images)images=[];else if(typeof lim.images==='number')images=images.slice(0,lim.images)}
-    impStatus('أقرأ المحاضرة وأسوي البطاقات… (ممكن ياخذ دقيقة أو أكثر)');
+    impWait('أقرأ المحاضرة وأسوي البطاقات… (ممكن ياخذ دقيقة أو أكثر)');
     const existing=cardsOf(it.id).map(c=>c.front).slice(0,80);
     const prompt=`Make Anki flashcards for a 4th-year medical student (clinical years) from the lecture below, titled "${it.title}".
 Return ONLY a JSON array, no prose: [{"front": string, "back": string}].
@@ -1076,11 +1092,11 @@ Return ONLY a JSON array, no prose: [{"front": string, "back": string}].
 - Use the lecture's own language and medical terms (usually English). Base every card strictly on the lecture content; do not invent facts. No cards about slide numbers, lecturers or logistics.
 ${existing.length?'- These cards already exist, do not repeat them:\n'+existing.map(f=>'  * '+f).join('\n'):''}
 ${text?'\nLecture text:\n'+text.slice(0,80000):''}`;
-    const res=await sampleFn.json(prompt,{images:images.length?images:undefined,modelTier:'default',signal:sig});if(sig.aborted)return;
+    const res=await sampleFn.json(prompt,{images:images.length?images:undefined,modelTier:'default',signal:sig,timeout:150000});if(sig.aborted)return;
     const arr=(Array.isArray(res)?res:(res&&Array.isArray(res.cards)?res.cards:[])).filter(c=>c&&c.front&&c.back).map(c=>({front:String(c.front).trim().slice(0,600),back:String(c.back).trim().slice(0,1500),on:true}));
     if(!arr.length)return impError('ما طلعت بطاقات. تأكد إن الملف فيه محتوى المحاضرة.');
     previewCards(it,arr);
-  }catch(err){if(sig.aborted)return;if(err&&err.code==='no_key')return impError('مفتاح الذكاء الاصطناعي مو مضاف بعد.');if(err&&err.code==='rate_limited')return impError('وصلت للحد المؤقت. جرّب بعد شوي.');impError('صار خطأ أثناء توليد البطاقات. جرّب مرة ثانية.')}
+  }catch(err){if(sig.aborted)return;console.error(err);impFail(err,'صار خطأ أثناء توليد البطاقات. جرّب مرة ثانية.')}
 }
 let pvCards=[],pvItem=null;
 function previewCards(it,arr){pvCards=arr;pvItem=it;
