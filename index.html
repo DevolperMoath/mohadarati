@@ -187,9 +187,9 @@ html[data-skin=mist]{background:var(--bg)}
 :root[data-skin=mist] .views,:root[data-skin=mist] .tabsbar{background:none}
 :root[data-skin=mist] .tab[aria-selected=true]{background:var(--glass);color:var(--ink)}
 :root[data-skin=mist] .tools{background:color-mix(in srgb,var(--bg) 55%,transparent);-webkit-backdrop-filter:blur(22px) saturate(150%);backdrop-filter:blur(22px) saturate(150%)}
-:root[data-skin=mist] .quick{background:none}
+:root[data-skin=mist] .quick{background:linear-gradient(transparent,color-mix(in srgb,var(--bg) 80%,transparent) 60%)}
 :root[data-skin=mist] .quick form,:root[data-skin=mist] .timer,:root[data-skin=mist] dialog{-webkit-backdrop-filter:blur(26px) saturate(160%);backdrop-filter:blur(26px) saturate(160%);border:1px solid var(--line);box-shadow:var(--edge),0 16px 44px rgba(0,0,0,.2)}
-:root[data-skin=mist] .quick form{background:color-mix(in srgb,var(--bg) 62%,transparent);border-radius:22px}
+:root[data-skin=mist] .quick form{background:color-mix(in srgb,var(--bg) 82%,transparent);border-radius:22px}
 :root[data-skin=mist] .quick button{border-radius:16px}
 :root[data-skin=mist] .timer{background:color-mix(in srgb,var(--hero) 82%,transparent);border-radius:20px}
 :root[data-skin=mist] dialog{background:color-mix(in srgb,var(--bg) 94%,transparent);border-radius:28px}
@@ -341,7 +341,7 @@ select.sort{height:44px;border:1px solid var(--line);border-radius:12px;backgrou
 </div>
 
 <style>
-main{padding:22px 0 150px}
+main.wrap{padding-top:22px;padding-bottom:calc(160px + env(safe-area-inset-bottom,0px))}
 .sec{background:var(--card);border:1px solid var(--line);border-radius:var(--r);margin-bottom:18px;overflow:hidden}
 .sh{display:flex;align-items:center;gap:10px;padding:14px 16px;border-bottom:1px solid var(--line)}
 .sh h2{font-size:18px;margin:0;flex:1}
