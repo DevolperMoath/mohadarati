@@ -708,18 +708,30 @@ const SAMPLE = {
   async json(prompt, opts = {}) {
     const images = [];
     for (const im of (opts.images || []).slice(0, 8)) images.push({ mime: im.type || 'image/jpeg', data: await b64(im) });
+    // Gemini أول؛ وإذا رفض أو تعطل ننتقل للدالة الاحتياطية (Mistral ثم OpenRouter)
+    window.APP.aiName = '';
+    try { return await this.ask('ai', prompt, images, opts) }
+    catch (e) {
+      if ((opts.signal && opts.signal.aborted) || !navigator.onLine) throw e;
+      dispatchEvent(new Event('ai-backup'));
+      try { return await this.ask('ai-backup', prompt, images, { ...opts, timeout: 145000 }) }
+      catch (e2) { console.error('ai-backup', e2); throw e }
+    }
+  },
+  async ask(fn, prompt, images, opts) {
     const { data: { session } } = await sb.auth.getSession();
     // مهلة: بدونها يبقى «يحمّل» للأبد إذا علّق الرد
     const ac = new AbortController(); let late = false;
     const stop = () => ac.abort(), timer = setTimeout(() => { late = true; ac.abort() }, opts.timeout || 90000);
     if (opts.signal) { if (opts.signal.aborted) ac.abort(); else opts.signal.addEventListener('abort', stop) }
     try {
-    const r = await fetch(SB_URL + '/functions/v1/ai', { method: 'POST', signal: ac.signal,
+    const r = await fetch(SB_URL + '/functions/v1/' + fn, { method: 'POST', signal: ac.signal,
       headers: { 'Content-Type': 'application/json', apikey: SB_KEY, Authorization: 'Bearer ' + (session ? session.access_token : SB_KEY) },
       body: JSON.stringify({ prompt, images }) });
     const j = await r.json().catch(e => { if (ac.signal.aborted) throw e; return {} });
     if (r.status === 429 || j.error === 'rate_limited') { const e = new Error('rate'); e.code = 'rate_limited'; throw e }
     if (!r.ok || j.error) { console.error('ai', r.status, j); const e = new Error(j.error || 'ai'); e.code = j.error; e.status = r.status; throw e }
+    window.APP.aiName = j.provider || '';
     return j.result;
     } catch (e) { if (late) { const t = new Error('timeout'); t.code = 'timeout'; throw t } throw e }
     finally { clearTimeout(timer); if (opts.signal) opts.signal.removeEventListener('abort', stop) }
@@ -963,6 +975,8 @@ async function pdfParts(file,status){
 function impShow(html,btns){clearInterval(impTick);$('impBody').innerHTML=html;$('impBtns').innerHTML=btns;if(!$('dImp').open)$('dImp').showModal()}
 function impStatus(m){impShow(`<div class="ist"><div class="spin"></div><span>${esc(m)}</span></div>`,`<button type="button" data-ic>إلغاء</button>`)}
 function impWait(m){impStatus(m);const s=$('impBody').querySelector('span'),t0=Date.now();impTick=setInterval(()=>{s.textContent=`${m} ${Math.round((Date.now()-t0)/1000)} ث`},1000)}
+addEventListener('ai-backup',()=>{if($('dImp').open)impWait('Gemini ما رد، أجرّب الذكاء الاحتياطي…')});
+const aiBy=()=>APP.aiName?` · عن طريق ${esc(APP.aiName)}`:'';
 function impFail(err,m){const c=err&&err.code,st=err&&err.status;
   if(c==='no_key')return impError('مفتاح الذكاء الاصطناعي مو مضاف بعد.');
   if(c==='rate_limited')return impError('وصلت للحد المؤقت المجاني. انتظر دقيقة وجرّب مرة ثانية.',1);
@@ -1017,7 +1031,7 @@ function impPreview(){
   const n=impItems.filter(x=>x.on).length,d=impItems.filter(x=>x.dup).length;let lastSec=null;
   const rows=impItems.map((x,k)=>{let h='';if(x.section!==lastSec){lastSec=x.section;if(x.section)h=`<div class="isec" dir="auto">${esc(x.section)}</div>`}
     return h+`<div class="ir${x.dup?' dup':''}" data-k="${k}"><input type="checkbox" data-ion ${x.on?'checked':''} aria-label="اختيار"><input type="number" data-inum value="${x.num??''}" aria-label="الرقم"><input type="text" data-it value="${esc(x.title)}" dir="auto" aria-label="العنوان">${(x.dup||x.type||x.exam)?`<small dir="auto">${x.dup?'موجودة في القائمة · ':''}${esc([x.type,x.exam].filter(Boolean).join(' · '))}</small>`:''}</div>`}).join('');
-  impShow(`<div class="itop"><span>لقيت <b>${impItems.length}</b> محاضرة${d?` (${d} موجودة قبل)`:''}. راجعها وعدّل لو تبي:</span><span><button type="button" data-iall="1">تحديد الكل</button> <button type="button" data-iall="0">إلغاء الكل</button></span></div><div class="il">${rows}</div>`,
+  impShow(`<div class="itop"><span>لقيت <b>${impItems.length}</b> محاضرة${d?` (${d} موجودة قبل)`:''}${aiBy()}. راجعها وعدّل لو تبي:</span><span><button type="button" data-iall="1">تحديد الكل</button> <button type="button" data-iall="0">إلغاء الكل</button></span></div><div class="il">${rows}</div>`,
     `<button type="button" class="pri" data-iadd ${n?'':'disabled'}>أضف ${n} إلى «${esc(curList().name)}»</button><button type="button" data-ic>إلغاء</button>`);
 }
 $('dImp').addEventListener('input',e=>{const r=e.target.closest('.ir');if(!r)return;const x=impItems[+r.dataset.k];if(e.target.matches('[data-it]'))x.title=e.target.value;if(e.target.matches('[data-inum]'))x.num=e.target.value===''?null:+e.target.value});
@@ -1157,7 +1171,7 @@ ${text?'\nLecture text:\n'+text.slice(0,80000):''}`;
 let pvCards=[],pvItem=null;
 function previewCards(it,arr){pvCards=arr;pvItem=it;
   const n=arr.filter(c=>c.on).length;
-  impShow(`<div class="itop"><span>طلعت <b>${arr.length}</b> بطاقة من «<span dir="auto">${esc(it.title)}</span>». عدّل أو شيل اللي ما تبيه:</span><span><button type="button" data-pall="1">تحديد الكل</button> <button type="button" data-pall="0">إلغاء الكل</button></span></div>
+  impShow(`<div class="itop"><span>طلعت <b>${arr.length}</b> بطاقة من «<span dir="auto">${esc(it.title)}</span>»${aiBy()}. عدّل أو شيل اللي ما تبيه:</span><span><button type="button" data-pall="1">تحديد الكل</button> <button type="button" data-pall="0">إلغاء الكل</button></span></div>
   <div class="il">${arr.map((c,k)=>`<div class="ir" data-pk="${k}" style="grid-template-columns:40px minmax(0,1fr)"><input type="checkbox" data-pon ${c.on?'checked':''} aria-label="اختيار"><div style="display:grid;gap:2px"><input type="text" data-pf value="${esc(c.front)}" dir="auto" style="font-weight:700" aria-label="السؤال"><textarea data-pb dir="auto" rows="2" style="border:1px solid transparent;background:none;border-radius:8px;padding:4px 8px;font-size:14px;color:var(--mute);resize:vertical" aria-label="الجواب">${esc(c.back)}</textarea></div></div>`).join('')}</div>`,
   `<button type="button" class="pri" data-padd>احفظ ${n} بطاقة</button><button type="button" data-ic>إلغاء</button>`);
 }
