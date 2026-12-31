@@ -12,7 +12,7 @@ export async function client() {
   if (!window.supabase) {
     await new Promise((ok, no) => {
       const s = document.createElement('script');
-      s.src = './supabase.js'; s.onload = ok; s.onerror = () => { s.remove(); no(fail(0, 'offline')); };
+      s.src = new URL('./supabase.js', import.meta.url).href; s.onload = ok; s.onerror = () => { s.remove(); no(fail(0, 'offline')); };
       document.head.append(s);
     });
   }

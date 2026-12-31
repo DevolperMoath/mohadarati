@@ -1,0 +1,63 @@
+// Everything here lives in the same database table as محاضراتي (items), under its own names:
+// cal-log (one row per food or exercise), cal-weight (one row per day), cal-food (saved products), cal-set (profile).
+import { client, signIn as enter } from '../store.js?2';
+
+const BASE = 'https://frxmcluxpsodngngkfop.supabase.co', KEY = 'sb_publishable_XIJIxxKrw6_FrFANt6eCFQ_NlvlDwV0';
+const fail = (code) => new Error(code);
+let sb, uid;
+
+export async function open() {
+  sb = await client();
+  const { data } = await sb.auth.getSession();
+  if (!data?.session) throw fail(navigator.onLine ? 'signin' : 'offline');
+  return uid = data.session.user.id;
+}
+export async function signIn(mail, pw) { await enter(mail, pw); return open(); }
+
+const check = ({ data, error, status }) => {
+  if (!error) return data;
+  throw fail(status === 401 ? 'signin' : status ? 'server' : 'offline');
+};
+async function rows(col, tune = (q) => q) {
+  const out = [];
+  for (let from = 0; ; from += 1000) {
+    const got = check(await tune(sb.from('items').select('id,data').eq('user_id', uid).eq('col', col)).order('id').range(from, from + 999));
+    out.push(...got.map((r) => ({ ...r.data, id: r.id })));
+    if (got.length < 1000) return out;
+  }
+}
+export const log = (from, to) => rows('cal-log', (q) => q.gte('data->>d', from).lte('data->>d', to));
+export const weights = () => rows('cal-weight');
+export const foods = () => rows('cal-food');
+export const profile = async () => (await rows('cal-set'))[0] || null;
+export async function put(col, { id, ...data }) {
+  check(await sb.from('items').upsert({ user_id: uid, col, id, data, updated_at: new Date().toISOString() }));
+}
+export async function del(col, id) {
+  check(await sb.from('items').delete().match({ user_id: uid, col, id }));
+}
+
+// The same two AI functions محاضراتي uses: Gemini first, then the backup.
+async function call(fn, prompt, images, ms) {
+  const { data: { session } } = await sb.auth.getSession();
+  if (!session) throw fail('signin');
+  let r;
+  try {
+    r = await fetch(`${BASE}/functions/v1/${fn}`, {
+      method: 'POST', signal: AbortSignal.timeout(ms),
+      headers: { 'Content-Type': 'application/json', apikey: KEY, Authorization: `Bearer ${session.access_token}` },
+      body: JSON.stringify({ prompt, images }),
+    });
+  } catch { throw fail(navigator.onLine ? 'ai' : 'offline'); }
+  const j = await r.json().catch(() => ({}));
+  if (r.status === 429 || j.error === 'rate_limited') throw fail('busy');
+  if (!r.ok || !Array.isArray(j.result)) throw fail('ai');
+  return j.result;
+}
+export async function ask(prompt, images = []) {
+  try { return await call('ai', prompt, images, 60000); }
+  catch (e) {
+    if (['offline', 'signin'].includes(e.message)) throw e;
+    try { return await call('ai-backup', prompt, images, 145000); } catch { throw e; }
+  }
+}

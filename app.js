@@ -1,7 +1,9 @@
 import { dim, draw, rise } from './sky.js';
 import { load, oldLists, openOld, quick, receive, save as store, shelve, signIn, signOut } from './store.js';
-import { clear, lectures } from './lectures.js';
+import { clear, lectures as panel } from './lectures.js';
+import { calories } from './cal.js';
 
+const lectures = () => { panel(); calories(); };
 const $ = (id) => document.getElementById(id);
 let sites = [], version = null, editing = false, at = -1, undo;
 
@@ -17,7 +19,7 @@ function gate() {
   sites = []; version = null; editing = false;
   $('sites').replaceChildren();
   document.querySelectorAll('dialog[open]').forEach((d) => d.close());
-  $('home').hidden = $('lec').hidden = $('shelf').hidden = $('bar').hidden = true;
+  $('home').hidden = $('lec').hidden = $('cal').hidden = $('shelf').hidden = $('bar').hidden = true;
   clear();
   $('gate').hidden = false;
   $('gate-note').textContent = '';
@@ -28,7 +30,7 @@ function gate() {
 }
 function home() {
   $('gate').hidden = true;
-  $('home').hidden = $('lec').hidden = $('shelf').hidden = $('bar').hidden = false;
+  $('home').hidden = $('lec').hidden = $('cal').hidden = $('shelf').hidden = $('bar').hidden = false;
   tick(); list(); draw();
 }
 function take(data) {
