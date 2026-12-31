@@ -50,7 +50,16 @@ h3{margin:0;font-weight:400;font-size:15px;color:var(--halo)}
 .macros dd b{font-size:18px;font-weight:500;color:var(--light)}
 .macros i{display:block;height:4px;margin-top:6px;border-radius:2px;background:linear-gradient(var(--light),var(--light)) no-repeat var(--shade);background-size:calc(var(--at)*100%) 100%}
 [dir=rtl] .macros i{background-position:right}
-.meals{margin-top:32px}
+.micro{margin-top:16px;font-size:15px}
+.micro small{display:block}
+.again{width:100%;margin-top:28px}
+.water{display:flex;align-items:center;gap:12px;margin-top:28px}
+.water .macros{flex:1;display:grid;grid-template-columns:1fr auto;align-items:center;gap:0 16px;margin:0}
+.water .macros i{grid-column:1/-1}
+.round{width:48px;height:48px;flex:none;display:grid;place-items:center;border:1px solid var(--shade);border-radius:50%}
+.round svg{width:22px;fill:none;stroke:var(--light);stroke-width:1.8;stroke-linecap:round}
+.round:disabled{opacity:.4;cursor:default}
+.meals{margin-top:28px}
 .meal{border-top:1px solid var(--shade);padding:10px 0}
 .head{display:flex;align-items:center;gap:16px;min-height:48px}
 .head h2{margin-inline-end:auto}
@@ -95,6 +104,8 @@ input::placeholder{color:var(--halo);opacity:1}
 .wide button{flex:1;padding:0 4px}
 .found{display:grid;gap:8px;min-height:180px;align-content:start}
 .found li+li{border-top:1px solid var(--shade)}
+.ai{width:100%!important;justify-content:center;font-weight:400}
+.found li .ai{display:grid;margin-top:8px}
 .found .head h3{margin-inline-end:auto}
 .found .head button,.saved>button:last-child{color:var(--halo)}
 .found li.saved{display:flex;gap:16px}
@@ -158,3 +169,10 @@ details li button{color:var(--halo)}
 dialog{margin:auto;border-bottom:1px solid var(--shade);border-radius:18px;max-height:88dvh}
 }
 @media(prefers-reduced-motion:reduce){*{transition:none!important}.busy i{animation-duration:4s}}
+table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}
+thead th{font-weight:400;font-size:14px;color:var(--halo)}
+th,table td{padding:10px 0;text-align:start}
+tbody tr{border-top:1px solid var(--shade)}
+tbody th{font-weight:400}
+tbody td:last-child{color:var(--halo)}
+table tr>*+*{padding-inline-start:16px}

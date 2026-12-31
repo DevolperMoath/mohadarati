@@ -112,6 +112,20 @@ const RAW = `
 قهوة عربية بدون سكر|Arabic coffee, unsweetened|2|0.1|0.3|0|فنجال|small cup|60
 لاتيه حليب كامل|Latte, whole milk|56|2.9|4.5|3|كوب|cup|350
 شاي بدون سكر|Tea, unsweetened|1|0|0.3|0|كوب|cup|240
+رز بسمتي ني|Basmati rice, raw|360|7.5|79|0.7|كوب|cup|185
+مكرونة جافة|Pasta, dry|371|13|75|1.5|حصة|serving|75
+طحين أبيض|White flour|364|10|76|1|كوب|cup|125
+عدس جاف|Lentils, dry|352|25|63|1.1|كوب|cup|192
+صدر دجاج ني|Chicken breast, raw|120|22.5|0|2.6|صدر|breast|175
+دجاج كامل بالجلد ني|Whole chicken with skin, raw|215|18.6|0|15|حصة|serving|200
+لحم غنم ني|Lamb, raw|282|16.6|0|23|حصة|serving|150
+لحم بقري مفروم ني|Ground beef, raw|254|17|0|20|حصة|serving|125
+بطاطس نية|Potato, raw|77|2|17|0.1|حبة وسط|medium|170
+معجون طماطم|Tomato paste|82|4.3|19|0.5|ملعقة أكل|tablespoon|16
+كريمة طبخ|Cooking cream|191|3|3.7|19|ملعقة أكل|tablespoon|15
+فلفل رومي|Bell pepper|20|0.9|4.6|0.2|حبة|piece|120
+ثوم|Garlic|149|6.4|33|0.5|فص|clove|3
+زبيب|Raisins|299|3.1|79|0.5|ملعقة أكل|tablespoon|9
 واي بروتين|Whey protein powder|400|80|8|6|سكوب|scoop|30
 `;
 export const FOODS = RAW.trim().split('\n').map((line) => {

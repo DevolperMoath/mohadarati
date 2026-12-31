@@ -82,5 +82,5 @@ export async function product(code) {
   const named = (s) => (s && brand && !s.toLowerCase().includes(brand.toLowerCase()) ? `${s} (${brand})` : s);
   const en = named(x.product_name_en || x.product_name) || brand || code, ar = named(x.product_name_ar) || en;
   const g = num(x.serving_quantity);
-  return { ar, en, code, per: { k, p: num(n.proteins_100g) || 0, c: num(n.carbohydrates_100g) || 0, f: num(n.fat_100g) || 0 }, portion: g > 0 && g < 2000 ? { ar: 'حصة', en: 'serving', g } : null };
+  return { ar, en, code, per: { k, p: num(n.proteins_100g) || 0, c: num(n.carbohydrates_100g) || 0, f: num(n.fat_100g) || 0, fi: num(n.fiber_100g), su: num(n.sugars_100g), na: num(n.sodium_100g) == null ? null : n.sodium_100g * 1000 }, portion: g > 0 && g < 2000 ? { ar: 'حصة', en: 'serving', g } : null };
 }

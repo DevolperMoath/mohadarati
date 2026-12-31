@@ -1,5 +1,5 @@
 // Everything here lives in the same database table as محاضراتي (items), under its own names:
-// cal-log (one row per food or exercise), cal-meal (saved meals), cal-weight (one row per day), cal-food (saved products), cal-set (profile).
+// cal-log (one row per food or exercise), cal-meal (saved meals), cal-weight and cal-water (one row per day), cal-food (saved products and recipes), cal-set (profile).
 import { client, signIn as enter } from '../store.js?2';
 
 const BASE = 'https://frxmcluxpsodngngkfop.supabase.co', KEY = 'sb_publishable_XIJIxxKrw6_FrFANt6eCFQ_NlvlDwV0';
@@ -28,6 +28,7 @@ async function rows(col, tune = (q) => q) {
 }
 export const log = (from, to) => rows('cal-log', (q) => q.gte('data->>d', from).lte('data->>d', to));
 export const weights = () => rows('cal-weight');
+export const water = () => rows('cal-water');
 export const foods = () => rows('cal-food');
 export const meals = () => rows('cal-meal');
 export const profile = async () => (await rows('cal-set'))[0] || null;
