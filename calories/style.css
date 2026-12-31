@@ -53,6 +53,7 @@ h3{margin:0;font-weight:400;font-size:15px;color:var(--halo)}
 .micro{margin-top:16px;font-size:15px}
 .micro small{display:block}
 .again{width:100%;margin-top:28px}
+.again+.again{margin-top:12px}
 .water{display:flex;align-items:center;gap:12px;margin-top:28px}
 .water .macros{flex:1;display:grid;grid-template-columns:1fr auto;align-items:center;gap:0 16px;margin:0}
 .water .macros i{grid-column:1/-1}
