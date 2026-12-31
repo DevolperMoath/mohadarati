@@ -1,44 +1,35 @@
 import { dim, draw, rise } from './sky.js';
-import { api, receive } from './vault.js';
+import { load, oldLists, openOld, quick, receive, save as store, shelve, signIn, signOut } from './store.js';
 import { clear, lectures } from './lectures.js';
 
 const $ = (id) => document.getElementById(id);
-let sites = [], version = null, editing = false, at = -1, code = '', undo;
+let sites = [], version = null, editing = false, at = -1, undo;
 
 const TEXT = {
-  wrong: 'كلمة السر غلط.',
-  code: 'رابط الإعداد مو صحيح. افتح الرابط اللي وصلك كامل.',
-  password: 'لازم تكون 10 خانات أو أكثر.',
-  done: 'كلمة السر محددة من قبل. حدّث الصفحة وادخل فيها.',
-  url: 'الرابط مو صحيح.',
+  wrong: 'الإيميل أو كلمة السر غلط.',
+  busy: 'محاولات كثيرة. انتظر شوي وجرّب.',
+  offline: 'ما فيه اتصال. جرّب مرة ثانية.',
 };
 const say = (e) => TEXT[e.message] || 'صار خطأ. جرّب مرة ثانية.';
 
 // Views
-function gate(mode) {
-  sites = []; version = null;
+function gate() {
+  sites = []; version = null; editing = false;
   $('sites').replaceChildren();
   document.querySelectorAll('dialog[open]').forEach((d) => d.close());
-  // Without the owner's link and without a saved list there is nothing here to open.
-  const shut = mode === 'setup' && !code, setup = mode === 'setup' && !shut;
   $('home').hidden = $('lec').hidden = $('shelf').hidden = $('bar').hidden = true;
   clear();
   $('gate').hidden = false;
-  $('gate').dataset.mode = mode;
-  $('gate-title').textContent = shut ? 'هذي مساحة خاصة.' : setup ? 'اختر كلمة السر.' : mode === 'signin' ? 'أهلًا بك في مساحتي.' : 'انقل مواقعك لهذا الجهاز.';
-  $('gate-label').textContent = setup ? '10 خانات أو أكثر' : 'كلمة السر';
-  $('gate-go').textContent = setup ? 'احفظها' : 'دخول';
-  $('pw').autocomplete = setup ? 'new-password' : 'current-password';
-  $('gate-label').hidden = $('pw').parentElement.hidden = shut;
-  $('gate-note').textContent = mode === 'replace' ? 'المواقع المحفوظة هنا بتتبدل باللي في الرابط.' : '';
+  $('gate-note').textContent = '';
+  $('pw').value = '';
   peek(false);
   dim();
-  $('pw').focus();
+  $('mail').focus();
 }
 function home() {
   $('gate').hidden = true;
   $('home').hidden = $('lec').hidden = $('shelf').hidden = $('bar').hidden = false;
-  tick(); list(); draw(); lectures();
+  tick(); list(); draw();
 }
 function take(data) {
   sites = data.sites; version = data.version;
@@ -52,7 +43,7 @@ function tick() {
   $('date').textContent = `${now.getHours() < 12 ? 'صباح الخير' : 'مساء الخير'}، ${day.format(now)}`;
 }
 setInterval(tick, 1000);
-document.addEventListener('visibilitychange', () => { if (!document.hidden && version) lectures(); });
+document.addEventListener('visibilitychange', () => { if (!document.hidden && version) refresh(); });
 
 // Sites
 const host = (url) => new URL(url).hostname.replace(/^www\./, '');
@@ -94,23 +85,27 @@ function list() {
     return li;
   }));
 }
-async function save(next, done) {
-  const old = sites;
-  sites = next; list();
-  try {
-    take(await api({ do: 'save', sites: next, version }));
-    list(); done?.();
-    return true;
-  } catch (e) {
-    if (e.status === 401) { gate('signin'); return false; }
-    sites = old;
-    if (e.status === 409) {
-      try { take(await api()); } catch { /* keep the old list */ }
-      toast('القائمة تغيّرت من تبويب ثاني وحدّثتها لك. أعد التعديل.');
-    } else toast(say(e));
-    list();
-    return false;
-  }
+// Saves run one after another, each on top of the one before.
+let line = Promise.resolve(), waiting = 0, round = 0;
+function save(next, done) {
+  const mine = round;
+  sites = next; list(); waiting++;
+  return line = line.then(async () => {
+    if (mine !== round) return false;
+    try {
+      version = (await store(next, version)).version;
+      done?.();
+      return true;
+    } catch (e) {
+      round++;
+      if (e.status === 401) { gate(); return false; }
+      const other = e.status === 409;
+      try { take(await load()); } catch { const c = quick(); if (c) take(c); }
+      list();
+      toast(other ? 'القائمة تغيّرت من جهاز ثاني وحدّثتها لك. أعد التعديل.' : `ما انحفظ التعديل. ${say(e)}`);
+      return false;
+    }
+  }).finally(() => { waiting--; });
 }
 function move(from, to) {
   const next = [...sites];
@@ -173,16 +168,15 @@ $('find').onsubmit = (e) => {
   if (q) location.href = parse(q) || `https://www.google.com/search?q=${encodeURIComponent(q)}`;
 };
 
-// Password and settings
+// Sign-in and settings
 $('gate').onsubmit = async (e) => {
   e.preventDefault();
-  const setup = $('gate').dataset.mode === 'setup';
   $('gate-go').disabled = true;
   $('gate-note').textContent = '';
   try {
-    take(await api(setup ? { do: 'setup', code, password: $('pw').value } : { do: 'signin', password: $('pw').value }));
+    take(await signIn($('mail').value.trim(), $('pw').value));
     $('pw').value = '';
-    home(); rise(); wanted();
+    home(); rise(); lectures(); carry(); wanted();
   } catch (err) {
     $('gate-note').textContent = say(err);
     $('pw').select();
@@ -195,30 +189,12 @@ function peek(on) {
   $('peek').setAttribute('aria-pressed', on);
 }
 $('peek').onclick = () => peek($('pw').type === 'password');
-$('set').onclick = () => { $('pw-form').reset(); $('pw-note').textContent = ''; $('set-box').showModal(); };
+$('set').onclick = () => $('set-box').showModal();
 $('mark').href = `javascript:location.href='${location.origin}${location.pathname}#add='+encodeURIComponent(location.href)+'&name='+encodeURIComponent(document.title)`;
 $('mark').onclick = (e) => { e.preventDefault(); toast('اسحبه لشريط المفضلة بدل ما تضغطه.'); };
-$('pw-form').onsubmit = async (e) => {
-  e.preventDefault();
-  try {
-    take(await api({ do: 'password', old: $('p-old').value, password: $('p-new').value }));
-    $('set-box').close();
-    toast('تغيّرت كلمة السر.');
-  } catch (err) {
-    if (err.status === 401) return gate('signin');
-    $('pw-note').textContent = say(err);
-  }
-};
-$('carry').onclick = async () => {
-  try {
-    const { text } = await api({ do: 'move' });
-    await navigator.clipboard.writeText(`${location.origin}${location.pathname}#move=${text}`);
-    toast('انتسخ الرابط. افتحه في الجهاز الثاني واكتب نفس كلمة السر.');
-  } catch (e) { toast(say(e)); }
-};
 $('out').onclick = async () => {
-  try { await api({ do: 'signout' }); } catch (e) { if (e.status !== 401) return ($('pw-note').textContent = say(e)); }
-  gate('signin');
+  try { await signOut(); } catch { /* signed out here either way */ }
+  gate();
 };
 document.querySelectorAll('[data-close]').forEach((b) => { b.onclick = () => b.closest('dialog').close(); });
 
@@ -233,32 +209,78 @@ function toast(text, back) {
 }
 $('toast').lastElementChild.onclick = () => { $('toast').hidePopover(); undo?.(); };
 
-// "#setup=…" is the owner's link; "#move=…" carries the encrypted list to another device; "#add=…" comes from the bookmark button.
+// "#add=…" comes from the bookmark button; "#move=…" is an older encrypted list.
 let add;
 function readHash() {
   const h = new URLSearchParams(location.hash.slice(1));
-  if (h.has('setup')) code = h.get('setup');
   if (h.has('add')) add = { url: h.get('add'), name: h.get('name') || '' };
   if (h.has('move') && !receive(h.get('move'))) toast('رابط النقل ناقص. انسخه من جديد.');
-  if (h.has('add') || h.has('move')) history.replaceState(null, '', location.pathname);
+  if (location.hash) history.replaceState(null, '', location.pathname);
 }
 function wanted() {
-  if (code) { code = ''; history.replaceState(null, '', location.pathname); }
-  if (!add) return;
+  if (!add || document.querySelector('dialog[open]')) return;
   const { url, name } = add;
   add = null;
-  if (parse(url) && !$('site-box').open) openSite(-1, url, name.slice(0, 60));
+  if (parse(url)) openSite(-1, url, name.slice(0, 60));
 }
-addEventListener('hashchange', () => { readHash(); load(); });
 
-async function load() {
-  try {
-    take(await api());
-    home(); wanted();
-  } catch (e) {
-    gate(e.status === 401 ? e.message : 'signin');
-    if (e.status !== 401) $('gate-note').textContent = say(e);
+// Lists saved in this browser before the account: add what is missing, once.
+async function merge(name, found) {
+  const have = new Set(sites.map((s) => s.url)), extra = found.filter((s) => !have.has(s.url));
+  if (extra.length && !(await save([...sites, ...extra]))) return false;
+  shelve(name);
+  if (extra.length) toast('نقلت مواقعك المحفوظة هنا إلى حسابك.');
+  return true;
+}
+async function carry() {
+  for (const name of oldLists()) {
+    const found = await openOld(name);
+    if (found) await merge(name, found);
+  }
+  if (oldLists().length && !document.querySelector('dialog[open]')) {
+    $('old-form').reset(); $('old-note').textContent = '';
+    $('old-box').showModal();
   }
 }
+$('old-form').onsubmit = async (e) => {
+  e.preventDefault();
+  $('old-go').disabled = true;
+  let opened = 0;
+  for (const name of oldLists()) {
+    const found = await openOld(name, $('old-pw').value);
+    if (found) { opened++; if (!(await merge(name, found))) break; }
+  }
+  $('old-go').disabled = false;
+  if (opened) $('old-box').close(); else { $('old-note').textContent = 'كلمة السر غلط.'; $('old-pw').select(); }
+};
+$('old-skip').onclick = () => { oldLists().forEach(shelve); $('old-box').close(); };
+$('old-box').onclose = wanted;
+
+async function refresh() {
+  if (waiting || editing || $('site-box').open) return;
+  lectures();
+  const r = round;
+  try {
+    const data = await load();
+    if (!waiting && !editing && r === round && !$('site-box').open && data.version !== version) { take(data); list(); }
+  } catch (e) { if (e.status === 401) gate(); }
+}
+async function open() {
+  const c = quick();
+  if (c) { take(c); home(); lectures(); }
+  try {
+    const data = await load();
+    if (!waiting) take(data);
+    home();
+    if (!c) lectures();
+    await carry();
+    wanted();
+  } catch (e) {
+    if (e.status === 401) gate();
+    else if (c) { toast('ما فيه اتصال. هذي آخر نسخة من مواقعك.'); wanted(); }
+    else { gate(); $('gate-note').textContent = say(e); }
+  }
+}
+addEventListener('hashchange', () => { readHash(); if (version) { carry(); wanted(); } });
 readHash();
-load();
+open();

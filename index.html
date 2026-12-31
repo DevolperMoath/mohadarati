@@ -30,11 +30,13 @@
 <main>
 <section class="hero" id="hero">
 <form id="gate" class="side" hidden>
-<h1 id="gate-title"></h1>
-<input type="text" name="username" autocomplete="username" value="moath" hidden>
-<label for="pw" id="gate-label"></label>
-<div class="line"><input id="pw" type="password" required maxlength="200" dir="ltr"><button type="button" id="peek" aria-pressed="false">أظهرها</button><button id="gate-go"></button></div>
+<h1>أهلًا بك في مساحتي.</h1>
+<label for="mail">الإيميل</label>
+<div class="line"><input id="mail" type="email" name="email" autocomplete="username" required maxlength="200" dir="ltr"></div>
+<label for="pw">كلمة السر</label>
+<div class="line"><input id="pw" type="password" name="password" autocomplete="current-password" required maxlength="200" dir="ltr"><button type="button" id="peek" aria-pressed="false">أظهرها</button><button id="gate-go">دخول</button></div>
 <p class="note" id="gate-note" role="alert"></p>
+<p class="hint">نفس حسابك في محاضراتي. <a href="./mohadarati/">نسيت كلمة السر</a></p>
 </form>
 <div id="home" class="side" hidden>
 <p id="date"></p>
@@ -67,19 +69,17 @@
 <h2 id="set-title">الإعدادات</h2>
 <h3>أضف وأنت تتصفح</h3>
 <p>اسحب <a id="mark">أضفه لمساحتي</a> لشريط المفضلة. إذا كنت في أي موقع اضغطه، ويجيك هنا جاهز للحفظ.</p>
-<h3>مواقعك محفوظة في هذا المتصفح فقط</h3>
-<p>الرابط ينقلها لجهاز ثاني، وينفعك نسخة احتياطية. مشفّر بكلمة السر.</p>
-<button id="carry">انسخ رابط النقل</button>
-<h3>غيّر كلمة السر</h3>
-<form id="pw-form">
-<input type="text" name="username" autocomplete="username" value="moath" hidden>
-<label for="p-old">الحالية</label><input id="p-old" type="password" autocomplete="current-password" required maxlength="200" dir="ltr">
-<label for="p-new">الجديدة، 10 خانات أو أكثر</label><input id="p-new" type="password" autocomplete="new-password" required minlength="10" maxlength="200" dir="ltr">
-<p class="note" id="pw-note" role="alert"></p>
-<button class="main">غيّرها</button>
-</form>
+<h3>حسابك</h3>
+<p>مواقعك محفوظة في حسابك في محاضراتي، وتطلع في أي جهاز تدخل منه. تسجيل الخروج يطلعك من محاضراتي بعد.</p>
 <div class="acts"><button type="button" data-close>إغلاق</button><button type="button" id="out">تسجيل خروج</button></div>
 </div></dialog>
+<dialog id="old-box" aria-labelledby="old-title"><form id="old-form">
+<h2 id="old-title">لقيت مواقع محفوظة هنا</h2>
+<p>اكتب كلمة السر اللي اخترتها لصفحة البداية أول، وأنقلها لحسابك.</p>
+<label for="old-pw">كلمة السر القديمة</label><input id="old-pw" type="password" autocomplete="off" required maxlength="200" dir="ltr">
+<p class="note" id="old-note" role="alert"></p>
+<div class="acts"><button class="main" id="old-go">انقلها</button><button type="button" id="old-skip">ما أحتاجها</button></div>
+</form></dialog>
 <div id="toast" role="status" popover="manual"><span></span><button hidden>تراجع</button></div>
 </body>
 </html>

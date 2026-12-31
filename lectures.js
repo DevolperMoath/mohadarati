@@ -1,20 +1,13 @@
 // The محاضراتي panel. That app lives at /mohadarati/ on this same address, so its sign-in is shared.
-const URL_ = 'https://frxmcluxpsodngngkfop.supabase.co', KEY = 'sb_publishable_XIJIxxKrw6_FrFANt6eCFQ_NlvlDwV0';
-const SESSION = 'sb-frxmcluxpsodngngkfop-auth-token';
-const $ = (id) => document.getElementById(id);
-let client, run = 0;
+import { client } from './store.js';
 
-function library() {
-  return window.supabase ? Promise.resolve() : new Promise((ok, no) => {
-    const s = document.createElement('script');
-    s.src = './supabase.js'; s.onload = ok; s.onerror = no;
-    document.head.append(s);
-  });
-}
+const $ = (id) => document.getElementById(id);
+let sb, run = 0;
+
 async function rows(col) {
   const out = [];
   for (let from = 0; ; from += 1000) {
-    const { data, error } = await client.from('items').select('id,data').eq('col', col).order('id').range(from, from + 999);
+    const { data, error } = await sb.from('items').select('id,data').eq('col', col).order('id').range(from, from + 999);
     if (error) throw error;
     out.push(...data.map((r) => ({ id: r.id, ...r.data })));
     if (data.length < 1000) return out;
@@ -45,12 +38,8 @@ export function clear() { run++; show(''); }
 
 export async function lectures() {
   const mine = ++run;
-  if (!localStorage.getItem(SESSION)) return show('سجّل دخولك فيه ويطلع ملخصه هنا.');
   try {
-    await library();
-    client ??= window.supabase.createClient(URL_, KEY, { auth: { detectSessionInUrl: false } });
-    const { data } = await client.auth.getSession();
-    if (!data.session) return mine === run && show('سجّل دخولك فيه ويطلع ملخصه هنا.');
+    sb = await client();
     const [items, lists, exams] = await Promise.all(['lectures', 'lists', 'exams'].map(rows));
     if (mine !== run) return;
     const gone = new Set(lists.filter((l) => l.hidden).map((l) => l.id));
