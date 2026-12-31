@@ -6,6 +6,8 @@ const T = {
   b: ['الفطور', 'Breakfast'], l: ['الغداء', 'Lunch'], d: ['العشاء', 'Dinner'], s: ['سناك', 'Snacks'], ex: ['التمارين', 'Exercise'],
   add: ['أضف', 'Add'], addTo: ['أضف إلى {x}', 'Add to {x}'], addFood: ['أضف أكل', 'Add food'], addEx: ['أضف تمرين', 'Add exercise'], progress: ['التقدم', 'Progress'],
   search: ['ابحث عن أكل', 'Search foods'], scan: ['امسح الباركود', 'Scan barcode'], photo: ['صوّر الأكل', 'Photo of food'], manual: ['أدخل السعرات بنفسي', 'Enter calories myself'],
+  meals: ['وجباتي', 'My meals'], newMeal: ['وجبة جديدة', 'New meal'], editMeal: ['عدّل الوجبة', 'Edit meal'], keepMeal: ['احفظها في وجباتي', 'Save to my meals'], edit: ['عدّل', 'Edit'],
+  mealHow: ['احفظ الوجبة اللي تكررها، وبعدها تنضاف بضغطة وحدة.', 'Save a meal you repeat, then add it with one tap.'], mealName: ['اسم الوجبة', 'Meal name'], mealFind: ['ابحث وأضف للوجبة', 'Search to add to this meal'], mealEmpty: ['أضف أكلة وحدة على الأقل.', 'Add at least one food.'], mealAdded: ['انضافت {x} إلى {m}.', '{x} added to {m}.'], quick: ['إضافة سريعة إلى {m}', 'Quick add to {m}'],
   recent: ['أكلته قريب', 'Recent'], common: ['أكلات شائعة', 'Common foods'], per100: ['{k} سعرة لكل 100 جم', '{k} kcal per 100 g'],
   perLabel: ['القيم لكل 100 جم', 'Values per 100 g'],
   guess: ['قدّر سعرات «{x}» بالذكاء', 'Estimate “{x}” with AI'], none: ['ما لقيته في القائمة.', 'Not in the list.'],

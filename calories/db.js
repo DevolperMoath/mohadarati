@@ -1,5 +1,5 @@
 // Everything here lives in the same database table as محاضراتي (items), under its own names:
-// cal-log (one row per food or exercise), cal-weight (one row per day), cal-food (saved products), cal-set (profile).
+// cal-log (one row per food or exercise), cal-meal (saved meals), cal-weight (one row per day), cal-food (saved products), cal-set (profile).
 import { client, signIn as enter } from '../store.js?2';
 
 const BASE = 'https://frxmcluxpsodngngkfop.supabase.co', KEY = 'sb_publishable_XIJIxxKrw6_FrFANt6eCFQ_NlvlDwV0';
@@ -29,9 +29,17 @@ async function rows(col, tune = (q) => q) {
 export const log = (from, to) => rows('cal-log', (q) => q.gte('data->>d', from).lte('data->>d', to));
 export const weights = () => rows('cal-weight');
 export const foods = () => rows('cal-food');
+export const meals = () => rows('cal-meal');
 export const profile = async () => (await rows('cal-set'))[0] || null;
 export async function put(col, { id, ...data }) {
   check(await sb.from('items').upsert({ user_id: uid, col, id, data, updated_at: new Date().toISOString() }));
+}
+// All or nothing, for a meal of several foods.
+export async function putAll(col, list) {
+  check(await sb.from('items').upsert(list.map(({ id, ...data }) => ({ user_id: uid, col, id, data, updated_at: new Date().toISOString() }))));
+}
+export async function delAll(col, ids) {
+  check(await sb.from('items').delete().match({ user_id: uid, col }).in('id', ids));
 }
 export async function del(col, id) {
   check(await sb.from('items').delete().match({ user_id: uid, col, id }));

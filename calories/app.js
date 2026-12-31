@@ -1,8 +1,8 @@
-import * as db from './db.js';
+import * as db from './db.js?2';
 import { FOODS, MOVES, match } from './foods.js';
 import { ACT, AIM, floor, macros, suggest } from './goal.js';
 import { camera, product, shrink } from './scan.js';
-import { lang, setLang, t, why } from './text.js';
+import { lang, setLang, t, why } from './text.js?2';
 
 const $ = (id) => document.getElementById(id), app = $('app'), sheet = $('sheet');
 const MEALS = ['b', 'l', 'd', 's'];
@@ -43,7 +43,7 @@ const sum = (list) => list.reduce((a, x) => ({ k: a.k + (x.k || 0), p: a.p + (x.
 
 // Data
 let me = null, day = ymd(), now = day, view = 'day', span = 30, since = '', shown = 0;
-let log = new Map(), weights = new Map(), mine = new Map();
+let log = new Map(), weights = new Map(), mine = new Map(), meals = new Map();
 const byId = (list) => new Map(list.map((x) => [x.id, x]));
 const on = (d) => [...log.values()].filter((x) => x.d === d).sort((a, b) => (a.at || 0) - (b.at || 0));
 const kgNow = () => [...weights.values()].sort((a, b) => a.id.localeCompare(b.id)).at(-1)?.kg || me?.kg || 70;
@@ -51,8 +51,8 @@ const kgNow = () => [...weights.values()].sort((a, b) => a.id.localeCompare(b.id
 async function load() {
   await db.open();
   since = [shift(ymd(), -40), shift(day, -1)].sort()[0];
-  const [p, l, w, f] = await Promise.all([db.profile(), db.log(since, '9999'), db.weights(), db.foods()]);
-  me = p; log = byId(l); weights = byId(w); mine = byId(f);
+  const [p, l, w, f, s] = await Promise.all([db.profile(), db.log(since, '9999'), db.weights(), db.foods(), db.meals()]);
+  me = p; log = byId(l); weights = byId(w); mine = byId(f); meals = byId(s);
 }
 async function go(d) {
   day = d; draw();
@@ -63,7 +63,7 @@ async function go(d) {
     since = from; draw();
   } catch (e) { toast(why(e)); }
 }
-const COLS = { 'cal-log': () => log, 'cal-weight': () => weights, 'cal-food': () => mine };
+const COLS = { 'cal-log': () => log, 'cal-weight': () => weights, 'cal-food': () => mine, 'cal-meal': () => meals };
 // Shows the change at once, and takes it back if the save fails.
 async function change(col, id, value) {
   const map = COLS[col](), old = map.get(id);
@@ -81,6 +81,24 @@ async function change(col, id, value) {
 }
 async function remove(x) {
   if (await change('cal-log', x.id, null)) toast(t('removed', { x: nameOf(x) }), () => change('cal-log', x.id, x));
+}
+
+// Saved meals, the most recently used first.
+const myMeals = () => {
+  const used = new Map();
+  for (const x of log.values()) if (x.from) used.set(x.from, Math.max(used.get(x.from) || 0, x.at || 0));
+  return [...meals.values()].sort((a, b) => (used.get(b.id) || b.at || 0) - (used.get(a.id) || a.at || 0));
+};
+const sized = (x) => (x.per ? { ...x, ...scale(x.per, x.g) } : x);
+async function addMeal(s, m) {
+  const at = Date.now(), list = s.items.map((x, i) => ({ ...sized(x), id: newId(), d: day, at: at + i, meal: m, from: s.id })), ids = list.map((x) => x.id);
+  const drop = () => { ids.forEach((id) => log.delete(id)); draw(); }, back = () => { list.forEach((x) => log.set(x.id, x)); draw(); };
+  back();
+  try { await db.putAll('cal-log', list); } catch (e) { drop(); if (e.message === 'signin') gate(); else toast(why(e)); return; }
+  toast(t('mealAdded', { x: nameOf(s), m: t(m) }), async () => {
+    drop();
+    try { await db.delAll('cal-log', ids); } catch (e) { back(); toast(why(e)); }
+  });
 }
 
 let timer, undo;
@@ -137,7 +155,8 @@ function dayPage() {
     h('span', { class: 'what' }, h('bdi', {}, nameOf(x)), h('small', {}, x.meal === 'ex' ? `${n0(x.min)} ${t('min')}` : x.g ? `${n0(x.g)} ${t('g')}` : '')), h('b', {}, n0(x.k))));
   const block = (key, list, add) => h('section', { class: 'meal' },
     h('div', { class: 'head' }, h('h2', {}, t(key)), list.length > 0 && h('span', {}, `${n0(sum(list).k)} ${t('kcal')}`), h('button', { 'aria-label': key === 'ex' ? t('addEx') : t('addTo', { x: t(key) }), onclick: add }, t('add'))),
-    list.length > 0 && h('ul', {}, list.map(row)));
+    list.length > 0 && h('ul', {}, list.map(row)),
+    key !== 'ex' && list.length > 0 && !list.every((x) => x.from) && h('button', { class: 'plainly', onclick: () => mealSheet({ items: list.map(bare) }) }, t('keepMeal')));
   return h('main', {},
     h('div', { class: 'days' },
       h('button', { class: 'step', 'aria-label': t('prev'), onclick: () => go(shift(day, -1)) }, chevron()),
@@ -152,6 +171,7 @@ function dayPage() {
           bar.style.setProperty('--at', Math.min(1, want[k] ? got[k] / want[k] : 0));
           return h('div', {}, h('dt', {}, t(k)), h('dd', {}, h('b', {}, n0(got[k])), ` / ${n0(want[k])} ${t('g')}`), bar);
         })))),
+    meals.size > 0 && h('section', { class: 'quick' }, h('h3', {}, t('quick', { m: t(guessMeal()) })), h('div', {}, myMeals().slice(0, 6).map((s) => h('button', { onclick: () => addMeal(s, guessMeal()) }, h('bdi', {}, nameOf(s)), h('small', {}, n0(sum(s.items.map(sized)).k)))))),
     h('div', { class: 'meals' }, MEALS.map((m) => block(m, food.filter((x) => x.meal === m), () => foodSheet(m))), block('ex', moves, () => moveSheet())));
 }
 const chevron = () => svg('svg', { viewBox: '0 0 24 24', 'aria-hidden': 'true' }, svg('path', { d: 'M9 5l7 7-7 7' }));
@@ -250,14 +270,18 @@ function foodSheet(m = guessMeal()) {
     portionSheet(x, null, () => foodSheet(meal));
   };
   const item = (x) => h('li', {}, h('button', { type: 'button', onclick: () => pick(x) }, h('span', { class: 'what' }, h('bdi', {}, nameOf(x)), h('small', {}, x.per ? t('per100', { k: n0(x.per.k) }) : `${n0(x.k)} ${t('kcal')}`))));
+  const saved_ = (s) => h('li', { class: 'saved' }, h('button', { type: 'button', onclick: () => { sheet.close(); addMeal(s, meal); } }, h('span', { class: 'what' }, h('bdi', {}, nameOf(s)), h('small', {}, `${n0(sum(s.items.map(sized)).k)} ${t('kcal')}`))),
+    h('button', { type: 'button', 'aria-label': `${t('edit')} ${nameOf(s)}`, onclick: () => mealSheet(s, () => foodSheet(meal)) }, t('edit')));
   const fill = () => {
     const v = q.value.trim();
     if (!v) {
       const list = recent.slice(0, 12);
-      return out.replaceChildren(h('h3', {}, t(list.length ? 'recent' : 'common')), h('ul', {}, (list.length ? list : FOODS.slice(0, 1).concat(FOODS.filter((x) => /Dates|Egg, boiled|Banana|Chicken breast|Laban|Pita/.test(x.en)))).map(item)));
+      return out.replaceChildren(h('div', { class: 'head' }, h('h3', {}, t('meals')), h('button', { type: 'button', onclick: () => mealSheet({ items: [] }, () => foodSheet(meal)) }, t('newMeal'))),
+        meals.size ? h('ul', {}, myMeals().map(saved_)) : h('p', { class: 'quiet' }, t('mealHow')), h('h3', {}, t(list.length ? 'recent' : 'common')), h('ul', {}, (list.length ? list : FOODS.slice(0, 1).concat(FOODS.filter((x) => /Dates|Egg, boiled|Banana|Chicken breast|Laban|Pita/.test(x.en)))).map(item)));
     }
     const list = match([...recent, ...saved, ...FOODS.filter((x) => !seen.has(`${x.ar}|${x.en}`))], v).slice(0, 25);
-    out.replaceChildren(...[!list.length && h('p', { class: 'quiet' }, t('none')), list.length > 0 && h('ul', {}, list.map(item)), h('button', { type: 'button', class: 'button', onclick: () => guessSheet(v) }, t('guess', { x: v }))].filter(Boolean));
+    const kits = match(myMeals(), v);
+    out.replaceChildren(...[kits.length > 0 && h('ul', {}, kits.map(saved_)), !list.length && !kits.length && h('p', { class: 'quiet' }, t('none')), list.length > 0 && h('ul', {}, list.map(item)), h('button', { type: 'button', class: 'button', onclick: () => guessSheet(v) }, t('guess', { x: v }))].filter(Boolean));
   };
   q.addEventListener('input', fill);
   put(t('addFood'), null, mealPick(),
@@ -265,6 +289,41 @@ function foodSheet(m = guessMeal()) {
     h('div', { class: 'line' }, q), out,
     h('button', { type: 'button', class: 'plainly', onclick: () => manualSheet({ meal, ar: q.value.trim() }) }, t('manual')));
   fill();
+}
+
+// Saved meals: a name and a list of foods with their amounts.
+const bare = ({ ar, en, g, per, portion, k, p, c, f }) => (per ? { ar, en, g, per, portion: portion || null } : { ar, en, k, p, c, f });
+function mealSheet(s, back) {
+  let items = s.items.map((x) => ({ ...x }));
+  const name = h('input', { value: nameOf(s), dir: 'auto', maxlength: 60, required: true, autocomplete: 'off' }), total = h('p', { class: 'big' }), box = h('ul', { class: 'review' }), hits = h('ul', {});
+  const q = h('input', { type: 'search', placeholder: t('mealFind'), 'aria-label': t('mealFind'), autocomplete: 'off', maxlength: 60 });
+  const count = () => total.replaceChildren(h('b', {}, n0(sum(items.map(sized)).k)), ` ${t('kcal')}`);
+  const fill = () => { box.replaceChildren(...items.map((x) => foodLine(x, count, () => { items = items.filter((y) => y !== x); fill(); }))); count(); };
+  const seen = new Set(), pool = [...[...log.values()].filter((x) => x.meal !== 'ex').sort((a, b) => (b.at || 0) - (a.at || 0)), ...mine.values(), ...FOODS].filter((x) => { const key = `${x.ar}|${x.en}`; return !seen.has(key) && seen.add(key); });
+  q.addEventListener('keydown', (e) => { if (e.key === 'Enter') e.preventDefault(); });
+  q.addEventListener('input', () => {
+    const v = q.value.trim(), list = v ? match(pool, v).slice(0, 8) : [];
+    hits.replaceChildren(...(v && !list.length ? [h('li', { class: 'quiet' }, t('none'))] : list.map((x) => h('li', {}, h('button', { type: 'button', onclick: () => { items.push(bare({ ...x, g: x.g || x.portion?.g || 100 })); q.value = ''; hits.replaceChildren(); fill(); } }, h('span', { class: 'what' }, h('bdi', {}, nameOf(x)), h('small', {}, x.per ? t('per100', { k: n0(x.per.k) }) : `${n0(x.k)} ${t('kcal')}`)))))));
+  });
+  const save = async (e) => {
+    e.preventDefault();
+    const title = name.value.trim();
+    if (!items.length) return toast(t('mealEmpty'));
+    if (!title || items.some((x) => x.per && !(x.g > 0 && x.g <= 5000))) return toast(t('fill'));
+    const id = s.id || newId(), same = title === nameOf(s);
+    sheet.close();
+    if (await change('cal-meal', id, { id, at: s.at || Date.now(), ar: same ? s.ar : title, en: same ? s.en : title, items })) toast(t('saved'));
+  };
+  const gone = async () => { sheet.close(); if (await change('cal-meal', s.id, null)) toast(t('removed', { x: nameOf(s) }), () => change('cal-meal', s.id, s)); };
+  put(t(s.id ? 'editMeal' : 'newMeal'), back, h('form', { onsubmit: save }, field(t('mealName'), name), total, box, h('div', { class: 'found short' }, q, hits),
+    h('div', { class: 'acts' }, h('button', { class: 'main' }, t('save')), s.id && h('button', { type: 'button', onclick: gone }, t('del')))));
+  fill();
+}
+// One food with an amount that can be changed; used when reviewing an estimate and when editing a meal.
+function foodLine(x, changed, drop) {
+  const k = h('b', {}, n0(sized(x).k)), g = x.per && number({ value: n1(x.g), 'aria-label': `${nameOf(x)}: ${t('amount')}` });
+  g?.addEventListener('input', () => { x.g = num(g.value) || 0; k.textContent = n0(sized(x).k); changed(); });
+  return h('li', {}, h('bdi', {}, nameOf(x)), k, h('span', { class: 'grams' }, g && [g, t('g')]), h('button', { type: 'button', 'aria-label': `${t('del')} ${nameOf(x)}`, onclick: drop }, t('del')));
 }
 
 function portionSheet(x, old, back) {
@@ -428,11 +487,7 @@ function reviewSheet(list, note, url) {
   } }, t('save'));
   const count = () => total.replaceChildren(h('b', {}, n0(items.reduce((a, x) => a + scale(x.per, x.g || 0).k, 0))), ` ${t('kcal')}`);
   const fill = () => {
-    box.replaceChildren(...items.map((x) => {
-      const k = h('b', {}, n0(scale(x.per, x.g).k)), g = number({ value: n1(x.g), 'aria-label': `${nameOf(x)}: ${t('amount')}` });
-      g.addEventListener('input', () => { x.g = num(g.value) || 0; k.textContent = n0(scale(x.per, x.g).k); count(); });
-      return h('li', {}, h('bdi', {}, nameOf(x)), k, h('span', { class: 'grams' }, g, t('g')), h('button', { type: 'button', 'aria-label': `${t('del')} ${nameOf(x)}`, onclick: () => { items = items.filter((y) => y !== x); if (items.length) fill(); else foodSheet(meal); } }, t('del')));
-    }));
+    box.replaceChildren(...items.map((x) => foodLine(x, count, () => { items = items.filter((y) => y !== x); if (items.length) fill(); else foodSheet(meal); })));
     count();
   };
   put(t('review'), () => foodSheet(meal), url && h('img', { src: url, alt: '', class: 'shot' }), total, h('p', { class: 'quiet' }, note), box, mealPick(), h('div', { class: 'acts' }, go_));
