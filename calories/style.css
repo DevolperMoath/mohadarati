@@ -177,3 +177,5 @@ tbody tr{border-top:1px solid var(--shade)}
 tbody th{font-weight:400}
 tbody td:last-child{color:var(--halo)}
 table tr>*+*{padding-inline-start:16px}
+fieldset{margin:0;padding:16px;border:1px solid var(--shade);border-radius:12px;display:grid;grid-template-columns:minmax(0,1fr);gap:12px;min-width:0}
+legend{padding:0 8px;font-size:17px}

@@ -1,8 +1,8 @@
 import * as db from './db.js?3';
 import { FOODS, MOVES, match } from './foods.js?3';
-import { ACT, AIM, floor, learn, macros, suggest } from './goal.js?3';
+import { ACT, AIM, floor, learn, macros, suggest } from './goal.js?5';
 import { camera, product, shrink } from './scan.js?3';
-import { lang, setLang, t, why } from './text.js?4';
+import { lang, setLang, t, why } from './text.js?5';
 
 const $ = (id) => document.getElementById(id), app = $('app'), sheet = $('sheet');
 const MEALS = ['b', 'l', 'd', 's'];
@@ -174,7 +174,7 @@ function ring(part, big, small) {
 }
 function dayPage() {
   const all = on(day), food = all.filter((x) => x.meal !== 'ex'), moves = all.filter((x) => x.meal === 'ex');
-  const got = sum(food), burned = sum(moves).k, budget = me.goal + burned, left = Math.round(budget - got.k), want = macros(me.goal, kgNow(), me.cm);
+  const got = sum(food), burned = sum(moves).k, budget = me.goal + burned, left = Math.round(budget - got.k), want = macros(me.goal, kgNow(), me.cm, me.pins);
   const today = ymd(), label = day === today ? t('today') : day === shift(today, -1) ? t('yesterday') : day === shift(today, 1) ? t('tomorrow') : fmt(day, { weekday: 'long' });
   const fact = (k, v) => h('div', {}, h('dt', {}, t(k)), h('dd', {}, n0(v)));
   const row = (x) => h('li', {}, h('button', { onclick: () => (x.meal === 'ex' ? moveSheet(x) : x.per ? portionSheet(x, x) : manualSheet(x)) },
@@ -438,7 +438,7 @@ const SHARE = { b: 0.3, l: 0.45, d: 0.8, s: 0.2 };
 const PLAIN = /^(Chicken breast, grilled|Tuna in water|Egg, boiled|Greek yogurt|Foul medames|Oats, dry|Laban|Banana|Apple|White fish|Lentils, cooked|Shrimp)/, LIGHT = /^(Cucumber|Watermelon|Strawberries|Apple|Greek yogurt|Egg white|Carrot|Cantaloupe)/;
 function leftNow() {
   const all = on(day), got = sum(all.filter((x) => x.meal !== 'ex')), out = sum(all.filter((x) => x.meal === 'ex')).k;
-  return { k: Math.round(me.goal + out - got.k), p: Math.max(0, Math.round(macros(me.goal, kgNow(), me.cm).p - got.p)) };
+  return { k: Math.round(me.goal + out - got.k), p: Math.max(0, Math.round(macros(me.goal, kgNow(), me.cm, me.pins).p - got.p)) };
 }
 function ideas(m, left) {
   const list = [], names = new Set(), had = new Set(on(day).flatMap((x) => [`${x.ar}|${x.en}`, x.from]));
@@ -666,10 +666,32 @@ function goalForm(done) {
   const sex = choose('sex', ['male', 'female']), act = choose('act', Object.keys(ACT)), aim = choose('aim', Object.keys(AIM));
   const age = number({ value: p.born ? new Date().getFullYear() - p.born : '', required: true }), cm = number({ value: p.cm || '', required: true }), w = number({ value: kg ? n1(kg) : '', required: true }), own = number({ value: p.goal || '' }), cups = number({ value: p.cups || 8 });
   const note = h('p', { class: 'note', role: 'alert' }), hint = h('p', { class: 'hint' });
+  // Fixed amounts, oldest first.
+  let pins = [...(p.pins || [])], split = null;
+  const state = {}, part = Object.fromEntries(['p', 'c', 'f'].map((k) => {
+    const i = number({ maxlength: 5, 'aria-label': `${t(k)} (${t('g')})` });
+    state[k] = h('small', {});
+    i.addEventListener('input', () => { const v = Math.round(num(i.value)); pins = pins.filter(([x]) => x !== k); if (v >= 0) pins.push([k, v]); pins = pins.slice(-2); balance(k); });
+    i.addEventListener('blur', () => balance());
+    return [k, i];
+  }));
+  const splitNote = h('p', { class: 'note', role: 'status' }), reset = h('button', { type: 'button', class: 'plainly', onclick: () => { pins = []; balance(); } }, t('splitReset'));
+  const box = h('fieldset', {}, h('legend', {}, t('split')), h('p', { class: 'quiet' }, t('splitHow')), h('div', { class: 'trio' }, ['p', 'c', 'f'].map((k) => h('label', {}, h('span', {}, `${t(k)} (${t('g')})`), part[k], state[k]))), splitNote, reset);
+  function balance(typing) {
+    const v = read(), kcal = num(own.value);
+    split = ok(v) && kcal >= 500 && kcal <= 8000 ? macros(kcal, v.kg, v.cm, pins) : null;
+    box.hidden = !split;
+    if (!split) return;
+    const held = new Set(split.kept.map(([k]) => k));
+    for (const k of ['p', 'c', 'f']) { if (k !== typing) part[k].value = split[k]; state[k].textContent = t(held.has(k) ? 'pinned' : 'auto'); }
+    reset.hidden = !pins.length;
+    splitNote.textContent = split.over ? t('splitOver') : split.f * 9 < kcal * 0.2 - 9 ? t('lowFat') : split.p < 0.8 * Math.min(v.kg, 25 * (v.cm / 100) ** 2) - 1 ? t('lowProtein') : '';
+  }
   let auto = !me, best = null;
   const read = () => ({ sex: sex.value, act: act.value, aim: aim.value, age: num(age.value), cm: num(cm.value), kg: num(w.value) });
   const ok = (v) => v.age >= 1 && v.age <= 110 && v.cm >= 120 && v.cm <= 230 && v.kg >= 25 && v.kg <= 350;
-  const calc = () => {
+  const calc = () => { size(); balance(); };
+  const size = () => {
     const v = read();
     note.textContent = ''; hint.replaceChildren(); best = null;
     if (!ok(v)) return;
@@ -680,7 +702,7 @@ function goalForm(done) {
     else if (num(own.value) !== best) hint.append(t('suggested', { k: n0(best) }), ' ', h('button', { type: 'button', onclick: () => { auto = true; calc(); } }, t('useIt')));
   };
   [sex, act, aim].forEach((e) => e.addEventListener('change', calc)); [age, cm, w].forEach((e) => e.addEventListener('input', calc));
-  own.addEventListener('input', () => { auto = false; });
+  own.addEventListener('input', () => { auto = false; balance(); });
   const button = h('button', { class: 'main' }, t('save'));
   const save = async (e) => {
     e.preventDefault();
@@ -688,10 +710,11 @@ function goalForm(done) {
     if (!ok(v)) return void (note.textContent = t('fill'));
     if (v.age < 18) return void (note.textContent = t('adult'));
     if (!(goal >= low)) return void (note.textContent = t('floor', { k: n0(low) }));
+    if (!split || split.over) return void (note.textContent = t(split ? 'splitOver' : 'fill'));
     const glasses = Math.round(num(cups.value));
     if (!(glasses >= 1 && glasses <= 30)) return void (note.textContent = t('fill'));
     if (goal > 8000) return void (note.textContent = t('fill'));
-    const next = { id: 'me', sex: v.sex, act: v.act, aim: v.aim, born: new Date().getFullYear() - v.age, cm: v.cm, kg: v.kg, goal, cups: glasses };
+    const next = { id: 'me', sex: v.sex, act: v.act, aim: v.aim, born: new Date().getFullYear() - v.age, cm: v.cm, kg: v.kg, goal, cups: glasses, pins: split.kept };
     button.disabled = true;
     try {
       await db.put('cal-set', next);
@@ -700,7 +723,7 @@ function goalForm(done) {
     } catch (err) { button.disabled = false; if (err.message === 'signin') { sheet.close(); gate(); } else note.textContent = why(err); }
   };
   calc();
-  return h('form', { class: 'goal', onsubmit: save }, h('div', { class: 'duo' }, field(t('sex'), sex), field(t('age'), age), field(t('height'), cm), field(t('weightKg'), w)), field(t('act'), act), field(t('aim'), aim), field(t('own'), own), hint, field(t('cupGoal'), cups), note, h('p', { class: 'quiet' }, t('how')), h('div', { class: 'acts' }, button));
+  return h('form', { class: 'goal', onsubmit: save }, h('div', { class: 'duo' }, field(t('sex'), sex), field(t('age'), age), field(t('height'), cm), field(t('weightKg'), w)), field(t('act'), act), field(t('aim'), aim), field(t('own'), own), hint, box, field(t('cupGoal'), cups), note, h('p', { class: 'quiet' }, t('how')), h('div', { class: 'acts' }, button));
 }
 function goalSheet() { put(t('settings'), null, goalForm(() => { sheet.close(); draw(); toast(t('saved')); })); }
 function welcome() { redraw = welcome; app.replaceChildren(top(), h('main', { class: 'narrow' }, h('h1', {}, t('hello')), goalForm(() => { draw(); scrollTo(0, 0); }))); }

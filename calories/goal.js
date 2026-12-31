@@ -21,8 +21,21 @@ export function learn(days, points, me) {
   const step = AIM[aim] < 0 && kg / (cm / 100) ** 2 < 18.5 ? 0 : AIM[aim];
   return { ready: true, used: Math.round(used / 10) * 10, goal: Math.max(floor(sex), Math.round((base + step) / 10) * 10) };
 }
-export function macros(kcal, kg, cm) {
-  const lean = Math.min(kg, 25 * (cm / 100) ** 2);
-  const p = Math.round(Math.min(1.6 * lean, (kcal * 0.35) / 4)), f = Math.round((kcal * 0.28) / 9);
-  return { p, f, c: Math.max(0, Math.round((kcal - p * 4 - f * 9) / 4)) };
+// Grams of protein, carbs and fat that add up to kcal.
+// pins: [[key, grams], ...], oldest first, for amounts the person fixed. The rest share what is left in the
+// usual proportions. If the fixed ones don't fit together, the newest wins. `kept` lists the ones that held.
+export const KCAL = { p: 4, c: 4, f: 9 };
+export function macros(kcal, kg, cm, pins = []) {
+  const lean = Math.min(kg, 25 * (cm / 100) ** 2), usual = { p: Math.min(1.6 * lean * 4, kcal * 0.35), f: kcal * 0.28 };
+  usual.c = Math.max(0, kcal - usual.p - usual.f);
+  let kept = pins.slice(-2);
+  const spent = () => kept.reduce((a, [k, g]) => a + g * KCAL[k], 0);
+  while (kept.length > 1 && spent() > kcal) kept = kept.slice(1);
+  const out = Object.fromEntries(kept), open = ['p', 'f', 'c'].filter((k) => !(k in out)), over = spent() > kcal;
+  let rest = Math.max(0, kcal - spent()), parts = open.reduce((a, k) => a + usual[k], 0);
+  open.forEach((k, i) => {
+    out[k] = Math.round((i === open.length - 1 ? rest : rest * usual[k] / parts) / KCAL[k]);
+    rest = Math.max(0, rest - out[k] * KCAL[k]); parts -= usual[k];
+  });
+  return { ...out, kept, over };
 }
