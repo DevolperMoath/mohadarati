@@ -1,25 +1,67 @@
 // The widget's own sign-in and its numbers. Used by the app (to sign the widget in) and by the widget.
 // The widget never shares the page's sign-in: two holders of one refresh token would sign each other out.
 import Foundation
+import Security
 
 enum Trouble: String, Error { case signin, wrong, busy, goal, server, group }
 
+// What the app was really signed with. SideStore adds the account's team to the group's name ("group.….TEAMID"),
+// and the only place that says so is the profile it puts inside the app and inside the widget.
+struct Signing {
+    var groups: [String] = [], team: String?
+    init(_ profile: Data?) {
+        guard let d = profile, let a = d.range(of: Data("<plist".utf8)), let b = d.range(of: Data("</plist>".utf8), in: a.lowerBound..<d.endIndex),
+              let plist = try? PropertyListSerialization.propertyList(from: d.subdata(in: a.lowerBound..<b.upperBound), format: nil) as? [String: Any],
+              let rights = plist["Entitlements"] as? [String: Any] else { return }
+        groups = rights["com.apple.security.application-groups"] as? [String] ?? []
+        team = (rights["application-identifier"] as? String)?.split(separator: ".").first.map(String.init)
+    }
+    static let mine = Signing(Bundle.main.url(forResource: "embedded", withExtension: "mobileprovision").flatMap { try? Data(contentsOf: $0) })
+}
+
+// Where the app and the widget meet: the shared folder, or the shared keychain if the folder is not there.
 enum Box {
-    // SideStore renames the group when it signs the app, and lists the new name here.
+    private static let id = "space.moath.calories"
     static let folder: URL? = {
-        let renamed = Bundle.main.object(forInfoDictionaryKey: "ALTAppGroups") as? [String] ?? []
-        for id in renamed + ["group.space.moath.calories"] {
-            if let url = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: id) { return url }
+        let signed = Signing.mine, older = Bundle.main.object(forInfoDictionaryKey: "ALTAppGroups") as? [String] ?? []
+        let ours = (signed.groups + older).filter { $0.contains(id) }
+        for name in ours + (signed.team.map { ["group.\(id).\($0)"] } ?? []) + ["group.\(id)"] {
+            if let url = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: name) { return url }
         }
         return nil
     }()
-    static func read(_ name: String) -> Data? { folder.flatMap { try? Data(contentsOf: $0.appendingPathComponent(name)) } }
-    static func write(_ name: String, _ data: Data) throws {
-        guard let folder else { throw Trouble.group }
-        // Readable on the Lock Screen, but not before the first unlock after a restart.
-        try data.write(to: folder.appendingPathComponent(name), options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+    private static func item(_ name: String) -> [CFString: Any]? {
+        Signing.mine.team.map { [kSecClass: kSecClassGenericPassword, kSecAttrAccessGroup: "\($0).\(id)", kSecAttrService: id, kSecAttrAccount: name] }
     }
-    static func remove(_ name: String) { if let folder { try? FileManager.default.removeItem(at: folder.appendingPathComponent(name)) } }
+    private static let keychain: Bool = {
+        guard var q = item("check") else { return false }
+        SecItemDelete(q as CFDictionary)
+        q[kSecValueData] = Data([1])
+        return SecItemAdd(q as CFDictionary, nil) == errSecSuccess
+    }()
+    static let ready = folder != nil || keychain
+    // Shown in the widget when nothing works, to tell which part is missing.
+    static let report = "P\(Signing.mine.team == nil ? 0 : 1)G\(Signing.mine.groups.count)F\(folder == nil ? 0 : 1)K\(keychain ? 1 : 0)"
+
+    static func read(_ name: String) -> Data? {
+        if let folder { return try? Data(contentsOf: folder.appendingPathComponent(name)) }
+        guard keychain, var q = item(name) else { return nil }
+        q[kSecReturnData] = true
+        var out: CFTypeRef?
+        return SecItemCopyMatching(q as CFDictionary, &out) == errSecSuccess ? out as? Data : nil
+    }
+    // Readable on the Lock Screen, but not before the first unlock after a restart.
+    static func write(_ name: String, _ data: Data) throws {
+        if let folder { return try data.write(to: folder.appendingPathComponent(name), options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication]) }
+        guard keychain, var q = item(name) else { throw Trouble.group }
+        SecItemDelete(q as CFDictionary)
+        q[kSecValueData] = data
+        q[kSecAttrAccessible] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
+        guard SecItemAdd(q as CFDictionary, nil) == errSecSuccess else { throw Trouble.group }
+    }
+    static func remove(_ name: String) {
+        if let folder { try? FileManager.default.removeItem(at: folder.appendingPathComponent(name)) } else if let q = item(name) { SecItemDelete(q as CFDictionary) }
+    }
 }
 
 struct Session: Codable { var access: String, refresh: String, until: Date, uid: String }
@@ -60,14 +102,14 @@ actor Account {
     }
     // The password is used once here and never saved.
     func signIn(_ mail: String, _ password: String) async throws {
-        guard Box.folder != nil else { throw Trouble.group }
+        guard Box.ready else { throw Trouble.group }
         let (status, d) = try await call("/auth/v1/token?grant_type=password", method: "POST", body: ["email": mail, "password": password])
         guard status == 200 else { throw status == 400 ? Trouble.wrong : status == 429 ? Trouble.busy : Trouble.server }
         _ = try keep(d)
         Box.remove(last)
     }
     private func session() async throws -> Session {
-        guard Box.folder != nil else { throw Trouble.group }
+        guard Box.ready else { throw Trouble.group }
         guard let data = Box.read(file), let s = try? JSONDecoder().decode(Session.self, from: data) else { throw Trouble.signin }
         if Date() < s.until { return s }
         // Several widgets can ask at once; they share one renewal.

@@ -1,4 +1,4 @@
-import { lang } from '../calories/text.js?8';
+import { lang } from '../calories/text.js?9';
 
 const T = {
   title: ['نشاطي', 'My activity'], other: ['English', 'عربي'], goals: ['أهدافي', 'My goals'], today: ['اليوم', 'Today'], yesterday: ['أمس', 'Yesterday'], month: ['آخر 30 يوم', 'Last 30 days'],

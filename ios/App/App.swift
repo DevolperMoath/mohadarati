@@ -28,6 +28,9 @@ final class AppDelegate: UIResponder, UIApplicationDelegate {
 
 #if DEBUG
 struct Gallery: View {
+    static let profile = Data([0x30, 0x82, 0xff, 0x00]) + Data("""
+    <?xml version="1.0" encoding="UTF-8"?><!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd"><plist version="1.0"><dict><key>Entitlements</key><dict><key>application-identifier</key><string>ABCDE12345.space.moath.calories</string><key>com.apple.security.application-groups</key><array><string>group.space.moath.calories.ABCDE12345</string></array></dict></dict></plist>
+    """.utf8) + Data([0xff, 0xfe, 0x00])
     let v = Numbers(day: "", at: Date(), goal: 2200, food: 1350, burned: 180, got: [78, 150, 41], want: macros(2200, 75, 175), water: 5, cups: 8, steps: 6240)
     var body: some View {
         VStack(spacing: 24) {
@@ -36,6 +39,8 @@ struct Gallery: View {
             CircleFace(v: v).frame(width: 72, height: 72)
             LineFace(v: v).frame(width: 172, height: 76)
             NoteFace(text: "افتح سعراتي، واربط الودجت من «هدفي».").frame(width: 138)
+            // Reads a made-up profile the way SideStore writes one.
+            Text(Signing(Self.profile).groups.joined() + " " + (Signing(Self.profile).team ?? "-") + " " + Box.report).font(.caption2)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity).foregroundStyle(.white).background(.indigo)
     }
@@ -142,7 +147,7 @@ final class PageController: UIViewController, WKNavigationDelegate, WKUIDelegate
         let from = message.frameInfo
         guard from.isMainFrame, from.securityOrigin.protocol == "https", from.securityOrigin.host == home.host, let body = message.body as? [String: Any] else { return replyHandler(nil, "denied") }
         guard body["type"] as? String == "link", let mail = body["mail"] as? String, let password = body["pw"] as? String else {
-            return replyHandler(Box.folder == nil ? "group" : Account.shared.linked ? "on" : "off", nil)
+            return replyHandler(!Box.ready ? "group" : Account.shared.linked ? "on" : "off", nil)
         }
         Task { @MainActor in
             do {
