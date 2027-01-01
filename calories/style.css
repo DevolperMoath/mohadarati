@@ -183,3 +183,5 @@ legend{padding:0 8px;font-size:17px}
 .steps b{font-weight:400;font-size:20px;font-variant-numeric:tabular-nums}
 
 .band{margin-top:28px;padding-top:20px;border-top:1px solid var(--shade);display:grid;gap:12px}
+.policy{display:grid;gap:14px}
+.policy section{display:grid;gap:14px;margin-top:24px}
