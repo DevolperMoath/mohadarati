@@ -2,6 +2,7 @@ import { dim, draw, rise } from './sky.js';
 import { load, oldLists, openOld, quick, receive, save as store, shelve, signIn, signOut } from './store.js';
 import { clear, lectures as panel } from './lectures.js';
 import { calories } from './cal.js';
+import { lens } from './glass.js';
 
 const lectures = () => { panel(); calories(); };
 const $ = (id) => document.getElementById(id);
@@ -168,6 +169,7 @@ function openFind() {
   $('find').reset(); $('q').dir = 'rtl';
   $('find-box').showModal();
   $('q').focus();
+  lens($('find-box'));
 }
 // On header and main, not document: iPhone sends no click to document from plain areas.
 document.querySelectorAll('header, main').forEach((el) => {
@@ -180,6 +182,7 @@ document.addEventListener('keydown', (e) => {
   if ([...e.key].length !== 1 || e.key === ' ' || e.ctrlKey || e.metaKey || e.altKey || e.isComposing) return;
   if (canFind()) openFind();
 });
+addEventListener('resize', () => lens($('find-box')));
 let outside = false;
 $('find-box').onpointerdown = (e) => { outside = e.target === $('find-box'); };
 $('find-box').onclick = (e) => { if (outside && e.target === $('find-box')) $('find-box').close(); };
