@@ -13,9 +13,9 @@
 <link rel="apple-touch-icon" href="./icon-180.png">
 <link rel="manifest" href="./site.webmanifest">
 <link rel="preload" href="./f/arabic.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="stylesheet" href="./style.css?2">
+<link rel="stylesheet" href="./style.css?3">
 <script src="./door.js"></script>
-<script src="./app.js?2" type="module"></script>
+<script src="./app.js?3" type="module"></script>
 </head>
 <body data-view="wait">
 <canvas id="sky" aria-hidden="true"></canvas>
@@ -41,7 +41,6 @@
 <div id="home" class="side" hidden>
 <p id="date"></p>
 <time id="clock" dir="ltr"></time>
-<form id="find" role="search"><div class="line"><input id="q" type="search" aria-label="ابحث في Google أو اكتب رابط" placeholder="ابحث في Google أو اكتب رابط" autocomplete="off" autocapitalize="off" spellcheck="false" dir="rtl"><button>بحث</button></div></form>
 </div>
 </section>
 <a id="lec" href="./mohadarati/" hidden>
@@ -54,6 +53,8 @@
 <ul id="sites"></ul>
 </section>
 </main>
+
+<dialog id="find-box" aria-label="بحث"><form id="find" role="search"><div class="line"><input id="q" type="search" enterkeyhint="search" aria-label="ابحث في Google أو اكتب رابط" placeholder="ابحث في Google أو اكتب رابط" autocomplete="off" autocapitalize="off" spellcheck="false" dir="rtl"><button>بحث</button></div></form></dialog>
 
 <dialog id="site-box" aria-labelledby="site-title"><form id="site-form" method="dialog" novalidate>
 <h2 id="site-title"></h2>

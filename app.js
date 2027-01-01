@@ -162,12 +162,35 @@ $('gone').onclick = () => {
 $('add').onclick = $('first').onclick = () => openSite();
 $('edit').onclick = () => { editing = !editing; list(); };
 
-// Search
+// Search: a click on any empty spot, or just typing, opens it with the cursor ready.
+const canFind = () => !$('home').hidden && !editing && !document.querySelector('dialog[open]');
+function openFind() {
+  $('find').reset(); $('q').dir = 'rtl';
+  $('find-box').showModal();
+  $('q').focus();
+}
+// On header and main, not document: iPhone sends no click to document from plain areas.
+document.querySelectorAll('header, main').forEach((el) => {
+  el.onclick = (e) => {
+    if (e.target.closest('a, button, input, label') || !getSelection().isCollapsed) return;
+    if (canFind()) openFind();
+  };
+});
+document.addEventListener('keydown', (e) => {
+  if ([...e.key].length !== 1 || e.key === ' ' || e.ctrlKey || e.metaKey || e.altKey || e.isComposing) return;
+  if (canFind()) openFind();
+});
+let outside = false;
+$('find-box').onpointerdown = (e) => { outside = e.target === $('find-box'); };
+$('find-box').onclick = (e) => { if (outside && e.target === $('find-box')) $('find-box').close(); };
+$('find-box').onclose = () => wanted();
 $('q').oninput = () => { $('q').dir = $('q').value ? 'auto' : 'rtl'; };
 $('find').onsubmit = (e) => {
   e.preventDefault();
   const q = $('q').value.trim();
-  if (q) location.href = parse(q) || `https://www.google.com/search?q=${encodeURIComponent(q)}`;
+  if (!q) return;
+  $('find-box').close();
+  location.href = parse(q) || `https://www.google.com/search?q=${encodeURIComponent(q)}`;
 };
 
 // Sign-in and settings
