@@ -5,6 +5,7 @@ import { camera, product, shrink } from './scan.js?3';
 import { lang, setLang, t, why } from './text.js?5';
 
 const $ = (id) => document.getElementById(id), app = $('app'), sheet = $('sheet');
+const IN_APP = navigator.userAgent.includes('Saarati/');
 const MEALS = ['b', 'l', 'd', 's'];
 
 // Small helpers
@@ -140,7 +141,7 @@ $('toast').lastElementChild.onclick = () => { $('toast').hidePopover(); undo?.()
 // Pages
 function top(main) {
   return h('header', {},
-    h('a', { href: '../', class: 'home' }, 'moath space'),
+    IN_APP ? h('span', { class: 'home' }, t('title')) : h('a', { href: '../', class: 'home' }, 'moath space'),
     h('nav', {},
       main && h('button', { onclick: () => goalSheet() }, t('settings')),
       h('button', { lang: lang === 'ar' ? 'en' : 'ar', onclick: () => { setLang(lang === 'ar' ? 'en' : 'ar'); dress(); redraw(); } }, t('other'))));
@@ -747,6 +748,22 @@ async function start() {
     redraw();
   }
 }
+// Loads the new version of the site when there is one, but never while something is being entered.
+const files = (text) => (text.match(/(app\.js|style\.css)\?\d+/g) || []).sort().join();
+const running = files([...document.querySelectorAll('script[src],link[rel=stylesheet]')].map((x) => x.getAttribute('src') || x.getAttribute('href')).join());
+async function freshen() {
+  try {
+    const r = await fetch('./', { cache: 'no-store' }), latest = r.ok ? files(await r.text()) : '';
+    if (!latest || latest === running || sessionStorage.getItem('cal-tried') === latest) return;
+    await line.catch(() => {});
+    if (document.hidden || !me || sheet.open || document.activeElement?.matches('input,select')) return;
+    sessionStorage.setItem('cal-tried', latest);
+    location.reload();
+  } catch { /* offline: the next check will do */ }
+}
+freshen();
+setInterval(() => { if (!document.hidden) freshen(); }, 10 * 60e3);
+document.addEventListener('visibilitychange', () => { if (!document.hidden) freshen(); });
 // Coming back to the page: move to the new day, and pick up changes from other devices.
 document.addEventListener('visibilitychange', async () => {
   if (document.hidden || !me) return;

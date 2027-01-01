@@ -1,0 +1,52 @@
+# Builds the iPhone app when ios/ changes. The IPA and a simulator picture land on the "ios-build" branch.
+name: iPhone app
+on:
+  push:
+    branches: [main]
+    paths: ['ios/**', '.github/workflows/ios.yml']
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  build:
+    runs-on: macos-15
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build
+        run: |
+          set -o pipefail
+          mkdir -p out
+          {
+            set -e
+            brew install xcodegen
+            cd ios
+            xcodegen generate
+            xcodebuild -project Calories.xcodeproj -scheme Calories -configuration Release -sdk iphoneos -derivedDataPath d -quiet CODE_SIGNING_ALLOWED=NO build
+            mkdir Payload
+            cp -R d/Build/Products/Release-iphoneos/Calories.app Payload/
+            zip -qry ../out/Saarati.ipa Payload
+            cat Payload/Calories.app/Info.plist | plutil -p - 
+            lipo -info Payload/Calories.app/Calories
+          } 2>&1 | tee out/log.txt
+      - name: Simulator picture
+        continue-on-error: true
+        run: |
+          cd ios
+          xcodebuild -project Calories.xcodeproj -scheme Calories -configuration Debug -sdk iphonesimulator -derivedDataPath s -quiet CODE_SIGNING_ALLOWED=NO build
+          ID=$(xcrun simctl list devices available | grep -m1 -E 'iPhone 1[5-9]' | grep -oE '[0-9A-F-]{36}')
+          xcrun simctl boot "$ID"; xcrun simctl bootstatus "$ID"
+          xcrun simctl install "$ID" s/Build/Products/Debug-iphonesimulator/Calories.app
+          xcrun simctl launch "$ID" space.moath.calories
+          sleep 30
+          xcrun simctl io "$ID" screenshot ../out/app.png
+          xcrun simctl terminate "$ID" space.moath.calories
+          xcrun simctl io "$ID" screenshot ../out/home.png
+      - name: Keep the result
+        if: always()
+        run: |
+          cd out
+          git init -q -b ios-build
+          git add -A
+          git -c user.name=build -c user.email=build@users.noreply.github.com commit -qm "Build of ${GITHUB_SHA}"
+          git push -qf "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" ios-build
