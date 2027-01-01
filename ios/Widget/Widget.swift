@@ -22,7 +22,7 @@ struct Feed: TimelineProvider {
             switch error as? Trouble {
             case .signin: return Moment(date: Date(), note: "افتح سعراتي، واربط الودجت من «هدفي».")
             case .goal: return Moment(date: Date(), note: "افتح سعراتي وحدد هدفك اليومي أول.")
-            case .group: return Moment(date: Date(), note: "ثبّت سعراتي من SideStore مع خيار Keep App Extensions.")
+            case .group: return Moment(date: Date(), note: "ما قدرت أوصل لبيانات التطبيق. رمز المشكلة: \(Box.report)")
             default:
                 guard let v = await Account.shared.saved() else { return Moment(date: Date(), note: "ما قدرت أوصل لبياناتك. بيحاول مرة ثانية لحاله.") }
                 let f = DateFormatter()

@@ -2,7 +2,7 @@ import * as db from './db.js?5';
 import { FOODS, MOVES, match } from './foods.js?3';
 import { ACT, AIM, floor, learn, macros, suggest } from './goal.js?6';
 import { camera, product, shrink } from './scan.js?3';
-import { lang, setLang, t, why } from './text.js?8';
+import { lang, setLang, t, why } from './text.js?9';
 
 const $ = (id) => document.getElementById(id), app = $('app'), sheet = $('sheet');
 const IN_APP = navigator.userAgent.includes('Saarati/');
