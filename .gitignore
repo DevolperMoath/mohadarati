@@ -1,2 +1,5 @@
 ios/Calories.xcodeproj
 ios/App/Info.plist
+ios/Widget/Info.plist
+ios-fitness/Fitness.xcodeproj
+ios-fitness/App/Info.plist

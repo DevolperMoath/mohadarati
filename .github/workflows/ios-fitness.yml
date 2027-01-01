@@ -1,0 +1,39 @@
+# Builds the نشاطي iPhone app when ios-fitness/ changes. The IPA lands on the "fitness-ios-build" branch.
+name: Fitness iPhone app
+on:
+  push:
+    branches: [main, fitness]
+    paths: ['ios-fitness/**', '.github/workflows/ios-fitness.yml']
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  build:
+    runs-on: macos-15
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build
+        run: |
+          set -o pipefail
+          mkdir -p out
+          {
+            set -e
+            brew install xcodegen
+            cd ios-fitness
+            xcodegen generate
+            xcodebuild -project Fitness.xcodeproj -scheme Fitness -configuration Release -sdk iphoneos -derivedDataPath d -quiet CODE_SIGNING_ALLOWED=NO build
+            mkdir Payload
+            cp -R d/Build/Products/Release-iphoneos/Fitness.app Payload/
+            zip -qry ../out/Nashati.ipa Payload
+            plutil -p Payload/Fitness.app/Info.plist
+            lipo -info Payload/Fitness.app/Fitness
+          } 2>&1 | tee out/log.txt
+      - name: Keep the result
+        if: always()
+        run: |
+          cd out
+          git init -q -b fitness-ios-build
+          git add -A
+          git -c user.name=build -c user.email=build@users.noreply.github.com commit -qm "Build of ${GITHUB_SHA}"
+          git push -qf "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" fitness-ios-build

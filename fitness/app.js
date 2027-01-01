@@ -1,10 +1,10 @@
 // نشاطي: what the Fitbit band records, shown in moath space. The fitbit function brings it from Google and saves it; this page only reads the saved rows.
 import * as db from '../calories/db.js?6';
-import { lang, setLang } from '../calories/text.js?7';
+import { lang, setLang } from '../calories/text.js?8';
 import { sport, t, why } from './text.js?1';
 
 const $ = (id) => document.getElementById(id), app = $('app'), sheet = $('sheet');
-const IN_APP = navigator.userAgent.includes('Saarati/');
+const IN_APP = navigator.userAgent.includes('Nashati/');
 
 function h(tag, props = {}, ...kids) {
   const el = document.createElement(tag);
