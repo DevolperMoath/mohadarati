@@ -1,0 +1,35 @@
+/* نشاطي uses سعراتي's stylesheet. Only what is new is here. */
+.part{margin-top:36px;padding-top:20px;border-top:1px solid var(--shade);display:grid;grid-template-columns:minmax(0,1fr);gap:16px}
+.part .head{min-height:0}
+.slept i+b{margin-inline-start:12px}
+.step:disabled{opacity:.3;cursor:default}
+.week b{font-size:12px;letter-spacing:-.02em}
+.slept i{font-style:normal;font-size:20px;color:var(--halo);margin-inline-start:4px}
+.night{display:grid;gap:10px}
+.lane{display:grid;grid-template-columns:64px minmax(0,1fr) 84px;align-items:center;gap:12px;font-size:15px}
+.lane>span:last-child{color:var(--halo);text-align:end;font-variant-numeric:tabular-nums}
+.bars{position:relative;height:22px;border-radius:4px;background:#12141B;overflow:hidden}
+.bars i{position:absolute;inset-block:0;inset-inline-start:calc(var(--x)*100%);width:max(2px,calc(var(--w)*100%));border-radius:3px;background:var(--halo)}
+.AWAKE i{background:var(--hot)}.DEEP i,.ASLEEP i{background:var(--light)}.LIGHT i,.RESTLESS i{background:#66759B}
+.ends{display:flex;justify-content:space-between;padding-inline:76px 96px;font-size:14px;color:var(--halo);font-variant-numeric:tabular-nums}
+.hours{display:grid;grid-template-columns:repeat(24,1fr);gap:3px;height:96px;align-items:end;border-bottom:1px solid var(--shade)}
+.hours i{height:calc(var(--at)*100%);border-radius:3px 3px 0 0;background:var(--halo)}
+.hours i.top{background:var(--light)}
+.marks{display:grid;grid-template-columns:repeat(4,1fr);font-size:14px;color:var(--halo)}
+.week button[aria-pressed=true] .col i{background:var(--light)}
+.week button[aria-pressed=true]{color:var(--light)}
+.week button{color:var(--halo)}
+.list li{display:flex;align-items:center;gap:16px;min-height:56px;padding:6px 0}
+.list li+li{border-top:1px solid var(--shade)}
+.list li>b{font-weight:400;font-size:20px;font-variant-numeric:tabular-nums;white-space:nowrap}
+.list li>b small{margin-inline-start:4px}
+.month{display:grid;grid-template-columns:repeat(30,1fr);gap:3px;height:150px;position:relative;border-bottom:1px solid var(--shade);align-items:end}
+.month::after{content:"";position:absolute;inset:auto 0 calc(var(--goal)*100%);border-top:1px dashed var(--halo);pointer-events:none}
+.month button{height:100%;min-height:0;display:flex;align-items:end}
+.month button i{width:100%;height:calc(var(--at)*100%);border-radius:3px 3px 0 0;background:var(--halo)}
+.month button.hit i{background:var(--light)}
+.ask{padding:18px 20px;border:1px solid var(--shade);border-radius:14px;display:grid;gap:12px;justify-items:start}
+.spin svg{animation:turn 1s linear infinite}
+@media(max-width:420px){.lane{grid-template-columns:52px minmax(0,1fr) 76px;gap:10px}.ends{padding-inline:62px 86px}}
+@media(prefers-reduced-motion:reduce){.spin svg{animation-duration:4s}}
+.marksEnds{justify-content:space-between;margin-top:6px}

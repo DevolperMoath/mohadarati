@@ -21,12 +21,45 @@ targets:
       path: App/Info.plist
       properties:
         CFBundleDisplayName: سعراتي
+        Section: calories
         CFBundleDevelopmentRegion: ar
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         LSRequiresIPhoneOS: true
         ITSAppUsesNonExemptEncryption: false
         NSCameraUsageDescription: لمسح باركود المنتجات وتصوير الأكل لتقدير سعراته.
+        UILaunchScreen:
+          UIColorName: Night
+        UIStatusBarStyle: UIStatusBarStyleLightContent
+        UIUserInterfaceStyle: Dark
+        UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
+        UISupportedInterfaceOrientations~ipad: [UIInterfaceOrientationPortrait, UIInterfaceOrientationPortraitUpsideDown, UIInterfaceOrientationLandscapeLeft, UIInterfaceOrientationLandscapeRight]
+  Fitness:
+    type: application
+    platform: iOS
+    sources:
+      - path: App
+        excludes: [Assets.xcassets, Info.plist]
+      - Fitness/Assets.xcassets
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: space.moath.fitness
+        MARKETING_VERSION: "1.0"
+        CURRENT_PROJECT_VERSION: "1"
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        TARGETED_DEVICE_FAMILY: "1,2"
+        SWIFT_VERSION: "5.0"
+        CODE_SIGNING_ALLOWED: "NO"
+    info:
+      path: Fitness/Info.plist
+      properties:
+        CFBundleDisplayName: نشاطي
+        Section: fitness
+        CFBundleDevelopmentRegion: ar
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        LSRequiresIPhoneOS: true
+        ITSAppUsesNonExemptEncryption: false
         UILaunchScreen:
           UIColorName: Night
         UIStatusBarStyle: UIStatusBarStyleLightContent

@@ -1,5 +1,6 @@
 // Everything here lives in the same database table as محاضراتي (items), under its own names:
 // cal-log (one row per food or exercise), cal-meal (saved meals), cal-weight, cal-water and cal-steps (one row per day; steps are written by widget.js from Shortcuts and by the fitbit function), cal-burn (calories Fitbit measured, one row per day), cal-fitbit (the Fitbit link), cal-food (saved products and recipes), cal-set (profile).
+// نشاطي (../fitness/) uses this file too, for fit-day, fit-sleep and fit-ex (one row per day, written by the fitbit function) and fit-set (its goals).
 import { client, signIn as enter } from '../store.js?2';
 
 const BASE = 'https://frxmcluxpsodngngkfop.supabase.co', KEY = 'sb_publishable_XIJIxxKrw6_FrFANt6eCFQ_NlvlDwV0';
@@ -35,6 +36,8 @@ export const link = async () => (await rows('cal-fitbit'))[0] || null;
 export const foods = () => rows('cal-food');
 export const meals = () => rows('cal-meal');
 export const profile = async () => (await rows('cal-set'))[0] || null;
+export const fit = (col, from) => rows(col, (q) => q.gte('id', from));
+export const fitSet = async () => (await rows('fit-set'))[0] || null;
 export async function put(col, { id, ...data }) {
   check(await sb.from('items').upsert({ user_id: uid, col, id, data, updated_at: new Date().toISOString() }));
 }
@@ -63,7 +66,7 @@ export async function fitbit(action, more = {}) {
   } catch { throw fail(navigator.onLine ? 'band' : 'offline'); }
   const j = await r.json().catch(() => ({}));
   if (r.ok) return j;
-  throw fail({ expired: 'bandOld', scope: 'bandScope', denied: 'bandSetup', setup: 'bandSetup' }[j.error] || (r.status === 404 ? 'bandSetup' : 'band'));
+  throw fail({ expired: 'bandOld', scope: 'bandScope', denied: 'bandSetup', setup: 'bandSetup', bad_request: 'bandSetup' }[j.error] || (r.status === 404 ? 'bandSetup' : 'band'));
 }
 
 // The same two AI functions محاضراتي uses: Gemini first, then the backup.

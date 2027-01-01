@@ -1,9 +1,10 @@
-// سعراتي for iPhone. The app shows the live page, so a change to the website is a change to the app.
+// سعراتي and نشاطي for iPhone: one source, two apps. Info.plist says which page each one opens (see project.yml). The app shows the live page, so a change to the website is a change to the app.
 // Only changes to this folder need a new IPA.
 import UIKit
 import WebKit
 
-let home = URL(string: "https://moath.space/calories/")!
+let section = Bundle.main.object(forInfoDictionaryKey: "Section") as? String ?? "calories"
+let home = URL(string: "https://moath.space/\(section)/")!
 let night = UIColor(red: 11 / 255, green: 12 / 255, blue: 16 / 255, alpha: 1)
 
 @main
@@ -103,7 +104,7 @@ final class PageController: UIViewController, WKNavigationDelegate, WKUIDelegate
     func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) { fail(error) }
     func webViewWebContentProcessDidTerminate(_ webView: WKWebView) { load() }
 
-    private func inside(_ url: URL) -> Bool { url.scheme == "https" && url.host == home.host && url.path.hasPrefix("/calories") }
+    private func inside(_ url: URL) -> Bool { url.scheme == "https" && url.host == home.host && url.path.hasPrefix("/" + section) }
 
     func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction, decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
         guard let url = action.request.url, action.targetFrame?.isMainFrame != false else { return decisionHandler(.allow) }

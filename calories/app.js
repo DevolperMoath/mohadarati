@@ -1,4 +1,4 @@
-import * as db from './db.js?5';
+import * as db from './db.js?6';
 import { FOODS, MOVES, match } from './foods.js?3';
 import { ACT, AIM, floor, learn, macros, suggest } from './goal.js?6';
 import { camera, product, shrink } from './scan.js?3';
@@ -736,7 +736,9 @@ const store = (k, v) => { try { if (v === undefined) return localStorage.getItem
 let reply = null;
 {
   const q = new URLSearchParams(location.search), state = q.get('state');
-  if (state) {
+  // Google only knows this address, so a link started in نشاطي is passed on to it.
+  if (state && state === store('fit-fitbit-state')) location.replace(`../fitness/?${q}`);
+  else if (state) {
     history.replaceState(null, '', location.pathname);
     // Only a reply to a link started in this browser counts.
     if (state === store(WAIT) && q.get('code')) reply = q.get('code');

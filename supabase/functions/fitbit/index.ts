@@ -1,8 +1,9 @@
-// fitbit: يربط سعراتي بأسوارة Fitbit عن طريق Google Health API، ويحفظ الخطوات والسعرات المحروقة.
+// fitbit: يربط سعراتي ونشاطي بأسوارة Fitbit عن طريق Google Health API، ويحفظ النشاط والنوم والنبض.
 // Secrets المطلوبة: GOOGLE_CLIENT_ID و GOOGLE_CLIENT_SECRET
 // المفاتيح تنحط في Supabase بس، ولا تنكتب هنا أبدًا.
 //
-// Rows in `items`: cal-fitbit/me (the link; Google's token is encrypted), cal-steps/<day> {n}, cal-burn/<day> {k}.
+// Rows in `items`: cal-fitbit/me (the link; Google's token is encrypted), cal-steps/<day> {n}, cal-burn/<day> {k},
+// fit-day/<day> (daily numbers), fit-sleep/<day> {list} and fit-ex/<day> {list}. The fit- rows belong to نشاطي (fitness/).
 // Every database call uses the caller's own sign-in, so the database rules still decide which rows it can touch.
 const cors = {
   "Access-Control-Allow-Origin": "*",
@@ -14,7 +15,8 @@ const reply = (status: number, body: unknown) =>
 class Stop extends Error { status: number; constructor(status: number, code: string) { super(code); this.status = status; } }
 
 const BACK = "https://moath.space/calories/"; // must match the redirect address in Google Cloud exactly
-const SCOPE = "https://www.googleapis.com/auth/googlehealth.activity_and_fitness.readonly";
+const scope = (name: string) => `https://www.googleapis.com/auth/googlehealth.${name}.readonly`;
+const SCOPE = scope("activity_and_fitness"), SLEEP = scope("sleep"), BODY = scope("health_metrics_and_measurements");
 const HEALTH = "https://health.googleapis.com/v4/users/me/dataTypes";
 const DAYS = 7; // total-calories allows 14 at most
 const env = (k: string) => Deno.env.get(k) ?? "";
@@ -75,6 +77,116 @@ async function daily(access: string, type: string, from: string, to: string, pic
   return out;
 }
 
+// نشاطي. One page of results after another, for the types that are lists.
+async function points(access: string, type: string, filter: string, size: number) {
+  const out: any[] = [];
+  let next = "";
+  for (let i = 0; i < 8; i++) {
+    const q = new URLSearchParams({ filter, pageSize: String(size), ...(next ? { pageToken: next } : {}) });
+    const r = await web(`${HEALTH}/${type}/dataPoints:reconcile?${String(q).replaceAll("+", "%20")}`, { headers: { Authorization: "Bearer " + access } });
+    if (!r.ok) {
+      console.error(type, r.status, (await r.text()).slice(0, 500));
+      throw new Stop(502, r.status === 403 ? "denied" : "google");
+    }
+    const j = await r.json();
+    out.push(...(j.dataPoints ?? []));
+    if (!(next = j.nextPageToken ?? "")) break;
+  }
+  return out;
+}
+const iso = (d: any) => `${d.year}-${String(d.month).padStart(2, "0")}-${String(d.day).padStart(2, "0")}`;
+const secs = (s: unknown) => parseFloat(String(s ?? "0")) || 0; // "10800s"
+// The band's own local day, from the civil time when Google sends it and from the offset when it does not.
+const localDay = (at: string, offset: unknown, civilAt: any) =>
+  civilAt?.date ? iso(civilAt.date) : new Date(Date.parse(at) + secs(offset) * 1000).toISOString().slice(0, 10);
+const minutes = (from: string, to: string) => Math.round((Date.parse(to) - Date.parse(from)) / 6e4);
+
+function night(s: any) {
+  const v = s.interval, start = v.startTime, sum = s.summary ?? {}, by: Record<string, number> = {};
+  const parts = (s.stages ?? []).map((x: any) => [minutes(start, x.startTime), minutes(x.startTime, x.endTime), x.type]).filter((x: any) => x[1] > 0);
+  if (sum.stagesSummary?.length) for (const x of sum.stagesSummary) by[x.type] = (by[x.type] ?? 0) + Number(x.minutes ?? 0);
+  else for (const [, n, type] of parts) by[type] = (by[type] ?? 0) + n;
+  const total = minutes(start, v.endTime);
+  // mainSleep and nap are both optional, so the page falls back to the longest sleep of the day.
+  return { s: start, e: v.endTime, total, asleep: Number(sum.minutesAsleep ?? total - (by.AWAKE ?? 0)), by, parts, main: s.metadata?.mainSleep === true, nap: s.metadata?.nap === true };
+}
+function workout(x: any) {
+  const v = x.interval, m = x.metricsSummary ?? {}, n = (k: string) => Math.round(Number(m[k] ?? 0));
+  return { s: v.startTime, type: x.exerciseType ?? "", name: x.displayName ?? "", min: Math.round(secs(x.activeDuration) / 60) || minutes(v.startTime, v.endTime), k: n("caloriesKcal"), m: Math.round(n("distanceMillimeters") / 1000), hr: n("averageHeartRateBeatsPerMinute") };
+}
+// Everything نشاطي shows. Steps must arrive; any other part that fails is left out and named in `failed`.
+async function health(access: string, from: string, day: string, midnight: number, granted: string[]) {
+  const failed: string[] = [], can = (s: string) => !granted.length || granted.includes(s);
+  const part = async <T>(name: string, scope: string, run: () => Promise<T>, none: T): Promise<T> => {
+    if (!can(scope)) return none;
+    try { return await run(); } catch (e) { failed.push((e as Error).message === "denied" ? name + ":denied" : name); return none; }
+  };
+  const blank = () => new Map<string, number>();
+  const group = (list: any[], name: string, edge: "start" | "end", make: (x: any) => any) => {
+    const out = new Map<string, any[]>();
+    for (const p of list) {
+      const x = p[name], v = x?.interval;
+      if (!v?.startTime || !v?.endTime) continue;
+      const d = edge === "end" ? localDay(v.endTime, v.endUtcOffset, v.civilEndTime) : localDay(v.startTime, v.startUtcOffset, v.civilStartTime);
+      out.set(d, [...(out.get(d) ?? []), make(x)]);
+    }
+    return out;
+  };
+  const perDay = (type: string, key: string, value: string, digits = 0) => part(key, BODY, async () => {
+    const out = blank(), snake = type.replaceAll("-", "_");
+    for (const p of await points(access, type, `${snake}.date >= "${from}"`, 100)) {
+      const x = p[key], n = Number(x?.[value]);
+      if (x?.date && n > 0) out.set(iso(x.date), Number(n.toFixed(digits)));
+    }
+    return out;
+  }, blank());
+  // total-calories allows 14 days a call.
+  const burnAll = async () => {
+    const out = blank();
+    for (let a = from; a <= day; a = shift(a, 14)) {
+      const b = shift(a, 13) < day ? shift(a, 13) : day;
+      for (const [d, n] of await daily(access, "total-calories", a, b, (p) => p.totalCalories?.kcalSum)) out.set(d, n);
+    }
+    return out;
+  };
+  const hours = async () => {
+    const out = new Map<string, number[]>(), start = midnight - 6 * 864e5;
+    const r = await web(`${HEALTH}/steps/dataPoints:rollUp`, {
+      method: "POST", headers: { Authorization: "Bearer " + access, "Content-Type": "application/json" },
+      body: JSON.stringify({ range: { startTime: new Date(start).toISOString(), endTime: new Date(midnight + 864e5).toISOString() }, windowSize: "3600s" }),
+    });
+    if (!r.ok) { console.error("hours", r.status, (await r.text()).slice(0, 500)); throw new Stop(502, "google"); }
+    for (const p of (await r.json()).rollupDataPoints ?? []) {
+      const at = Math.floor((Date.parse(p.startTime) - start) / 36e5), n = Number(p.steps?.countSum ?? 0);
+      if (!(at >= 0 && at < 168) || !(n > 0)) continue;
+      const d = shift(day, Math.floor(at / 24) - 6);
+      if (!out.has(d)) out.set(d, Array(24).fill(0));
+      out.get(d)![at % 24] += n;
+    }
+    return out;
+  };
+  const zones = (p: any) => { const z = p.activeZoneMinutes ?? {}; return ["sumInFatBurnHeartZone", "sumInCardioHeartZone", "sumInPeakHeartZone"].reduce((a, k) => a + Number(z[k] ?? 0), 0); };
+  const [n, m, z, fl, k, h, rhr, hrv, ox, br, sleep, ex] = await Promise.all([
+    daily(access, "steps", from, day, (p) => p.steps?.countSum),
+    part("distance", SCOPE, () => daily(access, "distance", from, day, (p) => Number(p.distance?.millimetersSum) / 1000), blank()),
+    part("zones", SCOPE, () => daily(access, "active-zone-minutes", from, day, zones), blank()),
+    part("floors", SCOPE, () => daily(access, "floors", from, day, (p) => p.floors?.countSum), blank()),
+    part("burn", SCOPE, burnAll, blank()),
+    part("hours", SCOPE, hours, new Map<string, number[]>()),
+    perDay("daily-resting-heart-rate", "dailyRestingHeartRate", "beatsPerMinute"),
+    perDay("daily-heart-rate-variability", "dailyHeartRateVariability", "averageHeartRateVariabilityMilliseconds"),
+    perDay("daily-oxygen-saturation", "dailyOxygenSaturation", "averagePercentage", 1),
+    perDay("daily-respiratory-rate", "dailyRespiratoryRate", "breathsPerMinute", 1),
+    part("sleep", SLEEP, async () => group(await points(access, "sleep", `sleep.interval.civil_end_time >= "${from}"`, 25), "sleep", "end", night), new Map<string, any[]>()),
+    part("exercise", SCOPE, async () => group(await points(access, "exercise", `exercise.interval.civil_start_time >= "${from}"`, 25), "exercise", "start", workout), new Map<string, any[]>()),
+  ]);
+  const days = new Map<string, any>();
+  for (const [key, map] of Object.entries({ n, m, z, fl, k, h, rhr, hrv, ox, br })) for (const [d, v] of map as Map<string, unknown>) days.set(d, { ...days.get(d), [key]: v });
+  const denied = (name: string) => failed.some((f) => f === name + ":denied");
+  const need = [(!can(SLEEP) || denied("sleep")) && "sleep", (!can(BODY) || denied("dailyRestingHeartRate")) && "body"].filter(Boolean);
+  return { days, sleep, ex, need, failed: failed.filter((f) => !f.endsWith(":denied")) };
+}
+
 Deno.serve(async (req: Request) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: cors });
   if (req.method !== "POST") return reply(405, { error: "method" });
@@ -101,7 +213,7 @@ Deno.serve(async (req: Request) => {
     if (body.action === "start") {
       if (!/^[\w-]{20,80}$/.test(body.state ?? "")) throw new Stop(400, "bad_request");
       // offline + consent: Google only hands out a lasting token when both are present.
-      const q = new URLSearchParams({ client_id: env("GOOGLE_CLIENT_ID"), redirect_uri: BACK, response_type: "code", scope: SCOPE, access_type: "offline", prompt: "consent", state: body.state });
+      const q = new URLSearchParams({ client_id: env("GOOGLE_CLIENT_ID"), redirect_uri: BACK, response_type: "code", scope: [SCOPE, SLEEP, BODY].join(" "), access_type: "offline", prompt: "consent", state: body.state });
       return reply(200, { url: "https://accounts.google.com/o/oauth2/v2/auth?" + q });
     }
     if (body.action === "finish") {
@@ -118,7 +230,7 @@ Deno.serve(async (req: Request) => {
       if (refresh) await web("https://oauth2.googleapis.com/revoke", { method: "POST", body: new URLSearchParams({ token: refresh }) }).catch(() => null);
       return reply(200, { linked: false });
     }
-    if (body.action === "sync") {
+    if (body.action === "sync" || body.action === "health") {
       const day = String(body.day ?? "");
       if (!/^\d{4}-\d\d-\d\d$/.test(day) || !(Math.abs(Date.parse(day) - Date.now()) < 3 * 864e5)) throw new Stop(400, "bad_request");
       const v = await link();
@@ -126,10 +238,32 @@ Deno.serve(async (req: Request) => {
       const dead = async () => { await db("POST", "", [row("cal-fitbit", "me", { dead: true })]); return new Stop(409, "expired"); };
       const refresh = v.t ? await unlock(v) : null;
       if (!refresh) throw v.dead ? new Stop(409, "expired") : await dead();
-      let access = "";
-      try { access = (await token({ grant_type: "refresh_token", refresh_token: refresh })).access_token; }
+      let access = "", granted: string[] = [];
+      try { const got = await token({ grant_type: "refresh_token", refresh_token: refresh }); access = got.access_token; granted = String(got.scope ?? "").split(" ").filter(Boolean); }
       catch (e) { throw (e as Error).message === "expired" ? await dead() : e; }
 
+      if (body.action === "health") {
+        const midnight = Date.parse(body.midnight), first = shift(day, 1 - (body.days === 30 ? 30 : DAYS));
+        if (!(Math.abs(midnight - Date.parse(day)) <= 15 * 36e5)) throw new Stop(400, "bad_request");
+        const got = await health(access, first, day, midnight, granted);
+        const span = `id=gte.${first}&id=lte.${day}&select=id,data`, mine = `?user_id=eq.${uid}`;
+        const [was, count] = await Promise.all([db("GET", `${mine}&col=eq.fit-day&${span}`), db("GET", `${mine}&col=eq.cal-steps&${span}`)]);
+        const old = new Map<string, any>(was.map((r: any) => [r.id, r.data])), had = new Map<string, number>(count.map((r: any) => [r.id, r.data?.n ?? 0]));
+        // New numbers go over the saved ones, so a part that failed today does not wipe what is there.
+        const days = [...got.days].map(([d, v]) => {
+          const o = old.get(d) ?? {};
+          return [d, (v.n ?? 0) < (o.n ?? 0) ? { ...o, ...v, n: o.n, h: o.h ?? v.h } : { ...o, ...v }] as [string, any];
+        });
+        const list = (col: string, map: Map<string, any[]>) => [...map].map(([d, l]) => row(col, d, { list: l }));
+        // PostgREST saves a batch in one step, so the day is either all new or all old.
+        const rows = [
+          ...days.map(([d, v]) => row("fit-day", d, v)), ...list("fit-sleep", got.sleep), ...list("fit-ex", got.ex),
+          ...days.filter(([d, v]) => v.n > (had.get(d) ?? 0)).map(([d, v]) => row("cal-steps", d, { n: v.n })),
+          ...days.filter(([, v]) => v.k).map(([d, v]) => row("cal-burn", d, { k: v.k })),
+        ];
+        if (rows.length) await db("POST", "", rows);
+        return reply(200, { linked: true, days: Object.fromEntries(days), sleep: Object.fromEntries(got.sleep), ex: Object.fromEntries(got.ex), need: got.need, failed: got.failed });
+      }
       const from = shift(day, 1 - DAYS);
       const [steps, burn, had] = await Promise.all([
         daily(access, "steps", from, day, (p) => p.steps?.countSum),
