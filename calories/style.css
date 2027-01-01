@@ -181,3 +181,5 @@ fieldset{margin:0;padding:16px;border:1px solid var(--shade);border-radius:12px;
 legend{padding:0 8px;font-size:17px}
 .steps{margin-top:20px}
 .steps b{font-weight:400;font-size:20px;font-variant-numeric:tabular-nums}
+
+.band{margin-top:28px;padding-top:20px;border-top:1px solid var(--shade);display:grid;gap:12px}

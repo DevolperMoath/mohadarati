@@ -80,6 +80,10 @@ async function rows(s, query) {
 }
 async function today() {
   const s = await session(), d = ymd();
+  // Fetches the newest Fitbit numbers first, if a band is linked. The widget still draws without them.
+  try {
+    if ((await rows(s, 'col=eq.cal-fitbit&id=eq.me')).some((r) => !r.data.dead)) await call('/functions/v1/fitbit', { method: 'POST', token: s.access, body: { action: 'sync', day: d } });
+  } catch (e) { console.log(String(e)); }
   const [set, log, kg, water, steps] = await Promise.all([
     rows(s, 'col=eq.cal-set&id=eq.me'), rows(s, `col=eq.cal-log&data-%3E%3Ed=eq.${d}`), rows(s, 'col=eq.cal-weight&order=id.desc&limit=1'),
     rows(s, `col=eq.cal-water&id=eq.${d}`), rows(s, `col=eq.cal-steps&id=eq.${d}`),

@@ -1,8 +1,8 @@
-import * as db from './db.js?4';
+import * as db from './db.js?5';
 import { FOODS, MOVES, match } from './foods.js?3';
 import { ACT, AIM, floor, learn, macros, suggest } from './goal.js?6';
 import { camera, product, shrink } from './scan.js?3';
-import { lang, setLang, t, why } from './text.js?6';
+import { lang, setLang, t, why } from './text.js?7';
 
 const $ = (id) => document.getElementById(id), app = $('app'), sheet = $('sheet');
 const IN_APP = navigator.userAgent.includes('Saarati/');
@@ -44,7 +44,7 @@ const sum = (list) => list.reduce((a, x) => ({ k: a.k + (x.k || 0), p: a.p + (x.
 
 // Data
 let me = null, day = ymd(), now = day, view = 'day', span = 30, since = '', shown = 0;
-let log = new Map(), weights = new Map(), mine = new Map(), meals = new Map(), water = new Map(), steps = new Map();
+let log = new Map(), weights = new Map(), mine = new Map(), meals = new Map(), water = new Map(), steps = new Map(), burn = new Map(), link = null;
 const byId = (list) => new Map(list.map((x) => [x.id, x]));
 const on = (d) => [...log.values()].filter((x) => x.d === d).sort((a, b) => (a.at || 0) - (b.at || 0));
 const kgNow = () => [...weights.values()].sort((a, b) => a.id.localeCompare(b.id)).at(-1)?.kg || me?.kg || 70;
@@ -52,8 +52,8 @@ const kgNow = () => [...weights.values()].sort((a, b) => a.id.localeCompare(b.id
 async function load() {
   await db.open();
   since = [shift(ymd(), -40), shift(day, -1)].sort()[0];
-  const [p, l, w, f, s, a, n] = await Promise.all([db.profile(), db.log(since, '9999'), db.weights(), db.foods(), db.meals(), db.water(), db.steps()]);
-  me = p; log = byId(l); weights = byId(w); mine = byId(f); meals = byId(s); water = byId(a); steps = byId(n);
+  const [p, l, w, f, s, a, n, b, k] = await Promise.all([db.profile(), db.log(since, '9999'), db.weights(), db.foods(), db.meals(), db.water(), db.steps(), db.burn(), db.link()]);
+  me = p; log = byId(l); weights = byId(w); mine = byId(f); meals = byId(s); water = byId(a); steps = byId(n); burn = byId(b); link = k;
 }
 async function go(d) {
   day = d; draw();
@@ -206,6 +206,7 @@ function dayPage() {
     many && h('button', { class: 'button again', onclick: () => repeat(last.list, last.d) }, `${t('repeatAll', { d: dayName(last.d) })} (${n0(sum(last.list).k)})`),
     waterRow(),
     steps.has(day) && h('section', { class: 'steps' }, h('div', { class: 'head' }, h('h2', {}, t('steps')), h('b', {}, n0(steps.get(day).n))), h('small', {}, t('stepsHow'))),
+    burn.has(day) && h('section', { class: 'steps' }, h('div', { class: 'head' }, h('h2', {}, t('bandBurn')), h('b', {}, `${n0(burn.get(day).k)} ${t('kcal')}`)), h('small', {}, t('bandBurnHow'))),
     h('div', { class: 'meals' }, MEALS.map((m) => block(m, food.filter((x) => x.meal === m), () => foodSheet(m))), block('ex', moves, () => moveSheet())));
 }
 const CUP = 250;
@@ -727,7 +728,53 @@ function goalForm(done) {
   calc();
   return h('form', { class: 'goal', onsubmit: save }, h('div', { class: 'duo' }, field(t('sex'), sex), field(t('age'), age), field(t('height'), cm), field(t('weightKg'), w)), field(t('act'), act), field(t('aim'), aim), field(t('own'), own), hint, box, field(t('cupGoal'), cups), note, h('p', { class: 'quiet' }, t('how')), h('div', { class: 'acts' }, button));
 }
-function goalSheet() { put(t('settings'), null, goalForm(() => { sheet.close(); draw(); toast(t('saved')); })); }
+function goalSheet() { put(t('settings'), null, goalForm(() => { sheet.close(); draw(); toast(t('saved')); }), bandBox()); }
+
+// Fitbit. Google sends the page back here with a code, which the server function swaps for the lasting link.
+const WAIT = 'cal-fitbit-state', LAST = 'cal-fitbit-last';
+const store = (k, v) => { try { if (v === undefined) return localStorage.getItem(k); if (v === null) localStorage.removeItem(k); else localStorage.setItem(k, v); } catch { /* private mode */ } return null; };
+let reply = null;
+{
+  const q = new URLSearchParams(location.search), state = q.get('state');
+  if (state) {
+    history.replaceState(null, '', location.pathname);
+    // Only a reply to a link started in this browser counts.
+    if (state === store(WAIT) && q.get('code')) reply = q.get('code');
+    store(WAIT, null);
+  }
+}
+function bandBox() {
+  const live = link && !link.dead;
+  const act = (key, cls, run) => h('button', { type: 'button', class: cls, onclick: async (e) => { const b = e.target; b.disabled = true; try { await run(); } catch (err) { b.disabled = false; if (err.message === 'signin') gate(); else toast(why(err)); } } }, t(key));
+  const go_ = async () => {
+    const state = newId(), { url } = await db.fitbit('start', { state });
+    store(WAIT, state); location.assign(url);
+  };
+  return h('section', { class: 'band' }, h('h3', {}, t('band')), h('p', { class: 'quiet' }, t(live ? 'bandOn' : link ? 'e_bandOld' : 'bandHow')),
+    live ? h('div', { class: 'duo' },
+      act('bandNow', 'button', async () => { await band(true); sheet.close(); draw(); toast(t('bandDone')); }),
+      act('bandCut', 'button', async () => { await db.fitbit('unlink'); link = null; sheet.close(); draw(); toast(t('bandOff')); }))
+      : IN_APP ? h('p', {}, t('bandApp')) : act(link ? 'bandAgain' : 'bandLink', 'button', go_));
+}
+async function band(force) {
+  if (!link || link.dead || (!force && Date.now() - (Number(store(LAST)) || 0) < 10 * 60e3)) return;
+  store(LAST, Date.now());
+  try {
+    const got = await db.fitbit('sync', { day: ymd() });
+    for (const [d, n] of Object.entries(got.steps || {})) steps.set(d, { id: d, n });
+    for (const [d, k] of Object.entries(got.burn || {})) burn.set(d, { id: d, k });
+    if (!got.linked) link = null;
+  } catch (e) { if (e.message === 'bandOld') link = { dead: true }; throw e; }
+}
+// In the background: redraws only when nothing is open, and speaks up only when the link has ended.
+const bandSoon = () => band().then(() => { if (me && !sheet.open && !document.activeElement?.matches('input')) redraw(); }).catch((e) => { console.warn(e); if (e.message === 'bandOld') toast(why(e)); });
+async function bandReply() {
+  if (!reply) return;
+  const code = reply;
+  reply = null;
+  try { await db.fitbit('finish', { code }); link = { id: 'me' }; await band(true); draw(); toast(t('bandLinked')); }
+  catch (e) { draw(); toast(why(e)); }
+}
 function welcome() { redraw = welcome; app.replaceChildren(top(), h('main', { class: 'narrow' }, h('h1', {}, t('hello')), goalForm(() => { draw(); scrollTo(0, 0); }))); }
 
 function gate() {
@@ -743,7 +790,7 @@ function gate() {
 async function start() {
   redraw = () => app.replaceChildren(top(), h('main', { class: 'narrow' }, h('p', { class: 'quiet', role: 'status' }, t('loading'))));
   redraw();
-  try { await load(); draw(); } catch (e) {
+  try { await load(); draw(); if (reply) bandReply(); else bandSoon(); } catch (e) {
     if (e.message === 'signin') return gate();
     redraw = () => app.replaceChildren(top(), h('main', { class: 'narrow' }, h('p', { role: 'alert' }, why(e)), h('button', { class: 'main', onclick: start }, t('again'))));
     redraw();
@@ -771,7 +818,7 @@ document.addEventListener('visibilitychange', async () => {
   const d = ymd();
   if (d !== now) { if (day === now) day = d; now = d; }
   if (sheet.open || document.activeElement?.matches('input')) return;
-  try { await load(); if (!sheet.open) draw(); } catch (e) { if (e.message === 'signin') gate(); }
+  try { await load(); if (!sheet.open) draw(); bandSoon(); } catch (e) { if (e.message === 'signin') gate(); }
 });
 dress();
 start();

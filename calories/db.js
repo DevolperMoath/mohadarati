@@ -1,5 +1,5 @@
 // Everything here lives in the same database table as محاضراتي (items), under its own names:
-// cal-log (one row per food or exercise), cal-meal (saved meals), cal-weight, cal-water and cal-steps (one row per day; steps are written by widget.js from Shortcuts), cal-food (saved products and recipes), cal-set (profile).
+// cal-log (one row per food or exercise), cal-meal (saved meals), cal-weight, cal-water and cal-steps (one row per day; steps are written by widget.js from Shortcuts and by the fitbit function), cal-burn (calories Fitbit measured, one row per day), cal-fitbit (the Fitbit link), cal-food (saved products and recipes), cal-set (profile).
 import { client, signIn as enter } from '../store.js?2';
 
 const BASE = 'https://frxmcluxpsodngngkfop.supabase.co', KEY = 'sb_publishable_XIJIxxKrw6_FrFANt6eCFQ_NlvlDwV0';
@@ -30,6 +30,8 @@ export const log = (from, to) => rows('cal-log', (q) => q.gte('data->>d', from).
 export const weights = () => rows('cal-weight');
 export const water = () => rows('cal-water');
 export const steps = () => rows('cal-steps');
+export const burn = () => rows('cal-burn');
+export const link = async () => (await rows('cal-fitbit'))[0] || null;
 export const foods = () => rows('cal-food');
 export const meals = () => rows('cal-meal');
 export const profile = async () => (await rows('cal-set'))[0] || null;
@@ -45,6 +47,23 @@ export async function delAll(col, ids) {
 }
 export async function del(col, id) {
   check(await sb.from('items').delete().match({ user_id: uid, col, id }));
+}
+
+// Fitbit: start, finish, sync and unlink. Google's keys stay in the function.
+export async function fitbit(action, more = {}) {
+  const { data: { session } } = await sb.auth.getSession();
+  if (!session) throw fail('signin');
+  let r;
+  try {
+    r = await fetch(`${BASE}/functions/v1/fitbit`, {
+      method: 'POST', signal: AbortSignal.timeout(45000),
+      headers: { 'Content-Type': 'application/json', apikey: KEY, Authorization: `Bearer ${session.access_token}` },
+      body: JSON.stringify({ action, ...more }),
+    });
+  } catch { throw fail(navigator.onLine ? 'band' : 'offline'); }
+  const j = await r.json().catch(() => ({}));
+  if (r.ok) return j;
+  throw fail({ expired: 'bandOld', scope: 'bandScope', denied: 'bandSetup', setup: 'bandSetup' }[j.error] || (r.status === 404 ? 'bandSetup' : 'band'));
 }
 
 // The same two AI functions محاضراتي uses: Gemini first, then the backup.
