@@ -21,7 +21,7 @@ export function learn(days, points, me) {
   const step = AIM[aim] < 0 && kg / (cm / 100) ** 2 < 18.5 ? 0 : AIM[aim];
   return { ready: true, used: Math.round(used / 10) * 10, goal: Math.max(floor(sex), Math.round((base + step) / 10) * 10) };
 }
-// Grams of protein, carbs and fat that add up to kcal.
+// Grams of protein, carbs and fat that add up to kcal. widget.js has a copy: change both together.
 // pins: [[key, grams], ...], oldest first, for amounts the person fixed. The rest share what is left in the
 // usual proportions. If the fixed ones don't fit together, the newest wins. `kept` lists the ones that held.
 export const KCAL = { p: 4, c: 4, f: 9 };

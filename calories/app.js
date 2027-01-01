@@ -1,8 +1,8 @@
-import * as db from './db.js?3';
+import * as db from './db.js?4';
 import { FOODS, MOVES, match } from './foods.js?3';
-import { ACT, AIM, floor, learn, macros, suggest } from './goal.js?5';
+import { ACT, AIM, floor, learn, macros, suggest } from './goal.js?6';
 import { camera, product, shrink } from './scan.js?3';
-import { lang, setLang, t, why } from './text.js?5';
+import { lang, setLang, t, why } from './text.js?6';
 
 const $ = (id) => document.getElementById(id), app = $('app'), sheet = $('sheet');
 const IN_APP = navigator.userAgent.includes('Saarati/');
@@ -44,7 +44,7 @@ const sum = (list) => list.reduce((a, x) => ({ k: a.k + (x.k || 0), p: a.p + (x.
 
 // Data
 let me = null, day = ymd(), now = day, view = 'day', span = 30, since = '', shown = 0;
-let log = new Map(), weights = new Map(), mine = new Map(), meals = new Map(), water = new Map();
+let log = new Map(), weights = new Map(), mine = new Map(), meals = new Map(), water = new Map(), steps = new Map();
 const byId = (list) => new Map(list.map((x) => [x.id, x]));
 const on = (d) => [...log.values()].filter((x) => x.d === d).sort((a, b) => (a.at || 0) - (b.at || 0));
 const kgNow = () => [...weights.values()].sort((a, b) => a.id.localeCompare(b.id)).at(-1)?.kg || me?.kg || 70;
@@ -52,8 +52,8 @@ const kgNow = () => [...weights.values()].sort((a, b) => a.id.localeCompare(b.id
 async function load() {
   await db.open();
   since = [shift(ymd(), -40), shift(day, -1)].sort()[0];
-  const [p, l, w, f, s, a] = await Promise.all([db.profile(), db.log(since, '9999'), db.weights(), db.foods(), db.meals(), db.water()]);
-  me = p; log = byId(l); weights = byId(w); mine = byId(f); meals = byId(s); water = byId(a);
+  const [p, l, w, f, s, a, n] = await Promise.all([db.profile(), db.log(since, '9999'), db.weights(), db.foods(), db.meals(), db.water(), db.steps()]);
+  me = p; log = byId(l); weights = byId(w); mine = byId(f); meals = byId(s); water = byId(a); steps = byId(n);
 }
 async function go(d) {
   day = d; draw();
@@ -205,6 +205,7 @@ function dayPage() {
     day === today && h('button', { class: 'button again', onclick: () => ideaSheet() }, t('what')),
     many && h('button', { class: 'button again', onclick: () => repeat(last.list, last.d) }, `${t('repeatAll', { d: dayName(last.d) })} (${n0(sum(last.list).k)})`),
     waterRow(),
+    steps.has(day) && h('section', { class: 'steps' }, h('div', { class: 'head' }, h('h2', {}, t('steps')), h('b', {}, n0(steps.get(day).n))), h('small', {}, t('stepsHow'))),
     h('div', { class: 'meals' }, MEALS.map((m) => block(m, food.filter((x) => x.meal === m), () => foodSheet(m))), block('ex', moves, () => moveSheet())));
 }
 const CUP = 250;
@@ -300,13 +301,13 @@ function reportPanel() {
   const week = (back) => {
     const ds = [...Array(7)].map((_, i) => shift(ymd(), -1 - i - back)), all = ds.map(totals), ok = all.filter((x) => x.food.k > 0);
     const mean = (l) => (l.length ? l.reduce((a, b) => a + b, 0) / l.length : null);
-    return { rDays: ok.length, rK: mean(ok.map((x) => x.food.k)), rP: mean(ok.map((x) => x.food.p)), rEx: all.reduce((a, x) => a + x.out, 0), rW: mean(ds.map((d) => weights.get(d)?.kg).filter(Boolean)), rCups: mean(ds.map((d) => water.get(d)?.ml).filter(Boolean).map((v) => v / CUP)) };
+    return { rDays: ok.length, rK: mean(ok.map((x) => x.food.k)), rP: mean(ok.map((x) => x.food.p)), rEx: all.reduce((a, x) => a + x.out, 0), rW: mean(ds.map((d) => weights.get(d)?.kg).filter(Boolean)), rCups: mean(ds.map((d) => water.get(d)?.ml).filter(Boolean).map((v) => v / CUP)), rSteps: mean(ds.map((d) => steps.get(d)?.n).filter(Boolean)) };
   };
   const a = week(0), b = week(7), show = (k, v) => (v == null ? '–' : k === 'rW' || k === 'rCups' ? n1(v) : n0(v));
   if (!a.rDays && !b.rDays) return null;
   return h('section', { class: 'panel' }, h('h2', {}, t('report')), h('p', { class: 'quiet' }, t('reportHow')),
     h('table', {}, h('thead', {}, h('tr', {}, h('td', {}), h('th', { scope: 'col' }, t('thisW')), h('th', { scope: 'col' }, t('lastW')))),
-      h('tbody', {}, Object.keys(a).map((k) => h('tr', {}, h('th', { scope: 'row' }, t(k)), h('td', {}, show(k, a[k])), h('td', {}, show(k, b[k])))))));
+      h('tbody', {}, Object.keys(a).filter((k) => k !== 'rSteps' || a[k] || b[k]).map((k) => h('tr', {}, h('th', { scope: 'row' }, t(k)), h('td', {}, show(k, a[k])), h('td', {}, show(k, b[k])))))));
 }
 
 // Sheets
