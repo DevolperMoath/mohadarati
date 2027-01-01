@@ -25,6 +25,10 @@ jobs:
             xcodebuild -project Calories.xcodeproj -scheme Calories -configuration Release -sdk iphoneos -derivedDataPath d -quiet CODE_SIGNING_ALLOWED=NO build
             mkdir Payload
             cp -R d/Build/Products/Release-iphoneos/Calories.app Payload/
+            # An empty signature that only carries the shared group, so SideStore knows to set it up.
+            codesign --force --sign - --entitlements Calories.entitlements Payload/Calories.app/PlugIns/CaloriesWidget.appex
+            codesign --force --sign - --entitlements Calories.entitlements Payload/Calories.app
+            codesign -d --entitlements - Payload/Calories.app/PlugIns/CaloriesWidget.appex
             zip -qry ../out/Saarati.ipa Payload
             cat Payload/Calories.app/Info.plist | plutil -p - 
             lipo -info Payload/Calories.app/Calories
@@ -40,6 +44,10 @@ jobs:
           xcrun simctl launch "$ID" space.moath.calories
           sleep 30
           xcrun simctl io "$ID" screenshot ../out/app.png
+          xcrun simctl terminate "$ID" space.moath.calories
+          xcrun simctl launch "$ID" space.moath.calories -widget-picture
+          sleep 6
+          xcrun simctl io "$ID" screenshot ../out/widget.png
           xcrun simctl terminate "$ID" space.moath.calories
           xcrun simctl io "$ID" screenshot ../out/home.png
       - name: Keep the result

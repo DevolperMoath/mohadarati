@@ -2,7 +2,7 @@ import * as db from './db.js?5';
 import { FOODS, MOVES, match } from './foods.js?3';
 import { ACT, AIM, floor, learn, macros, suggest } from './goal.js?6';
 import { camera, product, shrink } from './scan.js?3';
-import { lang, setLang, t, why } from './text.js?7';
+import { lang, setLang, t, why } from './text.js?8';
 
 const $ = (id) => document.getElementById(id), app = $('app'), sheet = $('sheet');
 const IN_APP = navigator.userAgent.includes('Saarati/');
@@ -728,7 +728,7 @@ function goalForm(done) {
   calc();
   return h('form', { class: 'goal', onsubmit: save }, h('div', { class: 'duo' }, field(t('sex'), sex), field(t('age'), age), field(t('height'), cm), field(t('weightKg'), w)), field(t('act'), act), field(t('aim'), aim), field(t('own'), own), hint, box, field(t('cupGoal'), cups), note, h('p', { class: 'quiet' }, t('how')), h('div', { class: 'acts' }, button));
 }
-function goalSheet() { put(t('settings'), null, goalForm(() => { sheet.close(); draw(); toast(t('saved')); }), bandBox()); }
+function goalSheet() { put(t('settings'), null, goalForm(() => { sheet.close(); draw(); toast(t('saved')); }), bandBox(), widgetBox()); }
 
 // Fitbit. Google sends the page back here with a code, which the server function swaps for the lasting link.
 const WAIT = 'cal-fitbit-state', LAST = 'cal-fitbit-last';
@@ -742,6 +742,27 @@ let reply = null;
     if (state === store(WAIT) && q.get('code')) reply = q.get('code');
     store(WAIT, null);
   }
+}
+// The widget inside the iPhone app signs in by itself, because sharing this page's sign-in would end it.
+const native = window.webkit?.messageHandlers?.widget;
+const widget = (msg) => native.postMessage(msg).catch(() => 'server');
+function widgetBox() {
+  if (!native) return null;
+  const box = h('section', { class: 'band' });
+  const show = (state) => {
+    const head = h('h3', {}, t('wid'));
+    if (state !== 'off') return box.replaceChildren(head, h('p', { class: 'quiet' }, t(state === 'on' ? 'widOn' : state === 'group' ? 'widGroup' : 'e_server')));
+    const mail = h('input', { type: 'email', autocomplete: 'username', dir: 'ltr', required: true }), pw = h('input', { type: 'password', autocomplete: 'current-password', dir: 'ltr', required: true });
+    const note = h('p', { class: 'note', role: 'alert' }), b = h('button', { class: 'button' }, t('widLink'));
+    box.replaceChildren(head, h('p', { class: 'quiet' }, t('widOff')), h('form', { onsubmit: async (e) => {
+      e.preventDefault(); b.disabled = true; note.textContent = '';
+      const got = await widget({ type: 'link', mail: mail.value.trim(), pw: pw.value });
+      if (got === 'on' || got === 'group') { show(got); if (got === 'on') toast(t('widDone')); return; }
+      b.disabled = false; note.textContent = why({ message: got });
+    } }, field(t('mail'), mail), field(t('pw'), pw), note, b));
+  };
+  widget({ type: 'state' }).then(show);
+  return box;
 }
 function bandBox() {
   const live = link && !link.dead;
@@ -784,7 +805,7 @@ function gate() {
   const note = h('p', { class: 'note', role: 'alert' }), b = h('button', { class: 'main' }, t('enter'));
   app.replaceChildren(top(), h('main', { class: 'narrow' }, h('h1', {}, t('title')), h('p', { class: 'quiet' }, t('signin')), h('form', { onsubmit: async (e) => {
     e.preventDefault(); b.disabled = true; note.textContent = '';
-    try { await db.signIn(mail.value.trim(), pw.value); start(); } catch (err) { b.disabled = false; note.textContent = why(err); }
+    try { await db.signIn(mail.value.trim(), pw.value); if (native) widget({ type: 'link', mail: mail.value.trim(), pw: pw.value }); start(); } catch (err) { b.disabled = false; note.textContent = why(err); }
   } }, field(t('mail'), mail), field(t('pw'), pw), note, h('div', { class: 'acts' }, b))));
 }
 async function start() {

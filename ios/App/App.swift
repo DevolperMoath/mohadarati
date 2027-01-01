@@ -1,7 +1,9 @@
 // سعراتي for iPhone. The app shows the live page, so a change to the website is a change to the app.
 // Only changes to this folder need a new IPA.
+import SwiftUI
 import UIKit
 import WebKit
+import WidgetKit
 
 let home = URL(string: "https://moath.space/calories/")!
 let night = UIColor(red: 11 / 255, green: 12 / 255, blue: 16 / 255, alpha: 1)
@@ -13,12 +15,34 @@ final class AppDelegate: UIResponder, UIApplicationDelegate {
         window = UIWindow(frame: UIScreen.main.bounds)
         window?.backgroundColor = night
         window?.rootViewController = PageController()
+        #if DEBUG
+        // For the build's picture of the widget.
+        if CommandLine.arguments.contains("-widget-picture") { window?.rootViewController = UIHostingController(rootView: Gallery()) }
+        #endif
         window?.makeKeyAndVisible()
         return true
     }
+    // Whatever was logged is saved by now, so the widget can fetch it.
+    func applicationDidEnterBackground(_ application: UIApplication) { WidgetCenter.shared.reloadAllTimelines() }
 }
 
-final class PageController: UIViewController, WKNavigationDelegate, WKUIDelegate {
+#if DEBUG
+struct Gallery: View {
+    let v = Numbers(day: "", at: Date(), goal: 2200, food: 1350, burned: 180, got: [78, 150, 41], want: macros(2200, 75, 175), water: 5, cups: 8, steps: 6240)
+    var body: some View {
+        VStack(spacing: 24) {
+            SmallFace(v: v, old: nil).padding(16).frame(width: 170, height: 170).background(Paint.night, in: .rect(cornerRadius: 24))
+            MediumFace(v: v, old: "آخر تحديث 9:41").padding(16).frame(width: 364, height: 170).background(Paint.night, in: .rect(cornerRadius: 24))
+            CircleFace(v: v).frame(width: 72, height: 72)
+            LineFace(v: v).frame(width: 172, height: 76)
+            NoteFace(text: "افتح سعراتي، واربط الودجت من «هدفي».").frame(width: 138)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity).foregroundStyle(.white).background(.indigo)
+    }
+}
+#endif
+
+final class PageController: UIViewController, WKNavigationDelegate, WKUIDelegate, WKScriptMessageHandlerWithReply {
     private var web: WKWebView!
     private let notice = UIStackView()
     private var failed = false
@@ -33,7 +57,8 @@ final class PageController: UIViewController, WKNavigationDelegate, WKUIDelegate
         config.allowsInlineMediaPlayback = true
         config.mediaTypesRequiringUserActionForPlayback = []
         // The page reads this name to know that it is inside the app.
-        config.applicationNameForUserAgent = "Saarati/1.0"
+        config.applicationNameForUserAgent = "Saarati/1.1"
+        config.userContentController.addScriptMessageHandler(self, contentWorld: .page, name: "widget")
         web = WKWebView(frame: .zero, configuration: config)
         web.navigationDelegate = self
         web.uiDelegate = self
@@ -110,6 +135,22 @@ final class PageController: UIViewController, WKNavigationDelegate, WKUIDelegate
         if inside(url) || url.scheme == "about" { return decisionHandler(.allow) }
         if url.scheme == "https" { UIApplication.shared.open(url) }
         decisionHandler(.cancel)
+    }
+
+    // The page asks whether the widget is signed in, and passes the sign-in typed there. Only our own page may.
+    func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage, replyHandler: @escaping (Any?, String?) -> Void) {
+        let from = message.frameInfo
+        guard from.isMainFrame, from.securityOrigin.protocol == "https", from.securityOrigin.host == home.host, let body = message.body as? [String: Any] else { return replyHandler(nil, "denied") }
+        guard body["type"] as? String == "link", let mail = body["mail"] as? String, let password = body["pw"] as? String else {
+            return replyHandler(Box.folder == nil ? "group" : Account.shared.linked ? "on" : "off", nil)
+        }
+        Task { @MainActor in
+            do {
+                try await Account.shared.signIn(mail, password)
+                WidgetCenter.shared.reloadAllTimelines()
+                replyHandler("on", nil)
+            } catch { replyHandler((error as? Trouble ?? .server).rawValue, nil) }
+        }
     }
 
     // The phone asks for the camera once; this stops the page from asking again every time.
